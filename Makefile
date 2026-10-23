@@ -1,0 +1,1 @@
+gcc src/main.c src/filesystem.c src/disk.c -o mini-fs
