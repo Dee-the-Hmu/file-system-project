@@ -1,0 +1,12 @@
+# releted docx files 
+*.docx
+
+# Compiled files
+*.o
+
+# Compiled Executable
+mini-fs
+
+# OS / editor
+.DS_Store
+.vscode/
