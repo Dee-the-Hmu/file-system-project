@@ -1,0 +1,167 @@
+#include "disk.h"
+
+#include <string.h> //for strcpy
+#include <stdbool.h> //to return boolean 
+
+/*
+a block = a struct instance 
+
+will hold 
+- disk = an array of 100 Blocks (all Block init to empty data and empty next block)
+- Bitmap = an array of int (all init to 0)
+*/ 
+static Block disk[NUM_BLOCKS]; // static = private to disk.c file
+static int bitmap[NUM_BLOCKS];
+
+static bool is_valid_block_index(int block_index);
+
+/*
+init
+- an array of 100 Blocks
+- Bitmap where all items = 0 (free)
+*/
+void init_disk(void) {
+    for (int i = 0; i < NUM_BLOCKS; i++){
+        disk[i].data[0] = '\0'; //empty string
+        disk[i].next = -1; // no next block  
+
+         bitmap[i] = 0;  // free 
+    }
+}
+
+
+/*
+allocate 1 block 
+- search for Bitmap for an elem that is 0 (free block)
+    Linear Search for now 
+    possible improvement for Search algorithm 
+- change it to 1 (allocated)
+- return the index of that block
+- if full, return -1
+*/
+int allocate_block(void){
+
+    //Linear Search for the free block 
+    for (int i = 0; i < NUM_BLOCKS; i++){
+        if (bitmap[i] == 0){ //found bbbthe free block
+            bitmap[i] = 1;
+            return i; 
+        }
+    }
+    return -1; //no free blocks
+}
+
+
+/*
+free 1 block with index 
+- check if the index is valid (if not valid -> return -1)
+- if the block is already free, return -2 (already free)
+- else, 
+    free the block 
+        bitmap[block_index] = 0 
+        reset the block's data and next
+    return 0 (success)
+*/
+
+int free_block(int block_index){
+
+    if (!is_valid_block_index(block_index))
+        return -1; 
+    if(bitmap[block_index] == 0)
+        return -2; //already free
+    
+    bitmap[block_index] = 0; 
+    disk[block_index].data[0] = '\0';
+    disk[block_index].next = -1; 
+
+    return 0; 
+}
+
+
+/*
+Write to a Block 
+***ASSUME the data is already chunked to fit into block size***
+
+- return -1 (not successful or invalid index)
+- write with strcpy
+- return 0 (success)
+*/
+int write_block(int block_index, const char *data){
+
+    //invalid index or block is not allocated yet (free)
+    if (!is_valid_block_index(block_index) || bitmap[block_index] == 0){
+        return -1; 
+    }
+    strcpy(disk[block_index].data, data);
+    return 0; 
+}
+
+/*
+Read from a Block 
+- return -1 (invalid index or the block is free)
+- read with strcpy 
+- return 0 (success). 
+*/
+int read_block(int block_index, char* buffer){
+
+    //invalid index or block is free (no data in it)
+    if (!is_valid_block_index(block_index) || bitmap[block_index] == 0){
+        return -1; 
+    }
+    strcpy(buffer, disk[block_index].data); 
+    return 0; 
+}
+
+//setter and getter for next 
+/*
+setter 
+- reject if the current block index is not valid or current block is not allocated
+- if next_block == -1 (end of the current file/blocks chain) return 0
+- 
+*/
+int set_next_block(int block_index, int next_index){
+
+    //invalid index or current block is not allocated yet (free)
+    if(!is_valid_block_index(block_index) || bitmap[block_index] == 0)
+        return -1; 
+
+    //end of the file 
+    if (next_index == -1){ 
+        disk[block_index].next = -1; 
+        return 0; 
+    }
+
+    //else, next must exist anad be allocated
+    //invalid next index or next block is not allocated yet (free)
+    if(!is_valid_block_index(next_index) || bitmap[next_index] == 0)
+        return -1;
+
+    disk[block_index].next = next_index;
+    return 0; 
+}
+
+/*
+Get the Index of Next Block 
+
+- return -2 for error 
+- else return the index of next block (can be -1 = end of the file)
+    */
+int get_next_block(int block_index){
+
+    //invalid index or current block is not allocated yet (free)
+    if(!is_valid_block_index(block_index) || bitmap[block_index] == 0)
+        return -2; 
+    
+    return disk[block_index].next;
+}
+
+
+/* 
+helper - check if the block index is valid
+*/
+static bool is_valid_block_index(int block_index) {
+    if (block_index < 0 || block_index >= NUM_BLOCKS){
+        return false; 
+    }
+    return true; 
+}
