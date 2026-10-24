@@ -9,6 +9,8 @@ handles CRUD
 
 static FileMetadata files[MAX_FILES]; //array of file metadata
 
+static int find_file_index(const char *filename);
+
 /*
 init
 - an array of FileMetadata
@@ -71,20 +73,15 @@ o	Remove the file’s metadata -- just make in_use = false (can be overwritten i
 */
 int delete_file(const char *filename) {
     //find the filemetadata
-    int file_index = -1;
+    int file_index = find_file_index(filename);
     int first_block_index;
-    for (int i = 0; i < MAX_FILES; i++){
-        if(files[i].in_use && strcmp(files[i].name, filename) == 0){
-            file_index = i; 
-            first_block_index = files[i].first_block_index;
-            break;
-        }
-    }
 
     //file not exist 
     if (file_index == -1){
         return -1;
     }
+
+    first_block_index = files[file_index].first_block_index;
 
     //find all the blocks and free them 
     //mark those block indices free in Bitmap
@@ -111,4 +108,45 @@ int delete_file(const char *filename) {
     files[file_index].first_block_index = -1;
     
     return 0;
+}
+
+
+/*
+Write to the File
+ 
+*/
+int write_file(const char *filename, const char *data) {
+
+}
+
+/* 
+Read from the File
+
+*/
+int read_file(const char *filename, char *buffer){
+
+
+}
+
+
+/*
+List Files
+
+*/
+void list_files(void){
+
+}
+
+//helper 
+/*
+return the file index in the FileMetadata Files array
+return -1 if not found 
+*/
+static int find_file_index(const char *filename){
+    for (int i = 0; i < MAX_FILES; i++){
+        if(files[i].in_use && strcmp(files[i].name, filename) == 0){
+            return i;
+        }
+    }
+    return -1;
 }
