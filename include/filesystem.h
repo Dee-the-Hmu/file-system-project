@@ -17,12 +17,18 @@ will keep an array of file-metadata
 
 typedef struct {
     char name[MAX_FILENAME]; 
-    int size; 
+    int file_size; 
     int first_block_index; 
     bool in_use; 
 } FileMetadata;
 
-static FileMetadata files[MAX_FILES]; //array of file metadata
+int create_file(const char *filename);
+int delete_file(const char *filename);
+
+int write_file(const char *filename, const char *data);
+int read_file(const char *filename, char *buffer); 
+
+void list_files(void);
 
 
 #endif
