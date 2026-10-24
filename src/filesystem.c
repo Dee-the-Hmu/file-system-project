@@ -31,6 +31,7 @@ Create File
     - set its filename / all other metadata fields
     - return 0 (success)
 - return -1 (no available space)
+- ADDON: can handle the differrent errors with different error codes
 */
 int create_file(const char *filename){
     //filename too long (MAX_FILENAME = 32 which is at most 31 characters + '\0)
@@ -56,3 +57,58 @@ int create_file(const char *filename){
     return -1; //no available space
 }
 
+
+/*
+Delete the file with its filename
+o	Find the file’s metadata 
+o	Find all blocks allocated to that file (go from first block)
+o	Mark those free in Bitmap 
+o	Remove the file’s metadata -- just make in_use = false (can be overwritten in the future)
+
+- return -1 file not exist
+- return -2 error deleting (corrupted/invalid block chain)
+- return 0 success 
+*/
+int delete_file(const char *filename) {
+    //find the filemetadata
+    int file_index = -1;
+    int first_block_index;
+    for (int i = 0; i < MAX_FILES; i++){
+        if(files[i].in_use && strcmp(files[i].name, filename) == 0){
+            file_index = i; 
+            first_block_index = files[i].first_block_index;
+            break;
+        }
+    }
+
+    //file not exist 
+    if (file_index == -1){
+        return -1;
+    }
+
+    //find all the blocks and free them 
+    //mark those block indices free in Bitmap
+    int curr_block_index = first_block_index; 
+    int next_block_index; 
+    while(curr_block_index != -1){
+        next_block_index = get_next_block(curr_block_index); //success "next block index", end of chain -1, invalid index or the cur block index is not allocated yet -2
+        
+        int free_block_return = free_block(curr_block_index); //success 0, already free -2, invalid the pass in curr_block_index -1
+
+        if(free_block_return != 0){
+            return -2; //invalid index OR already free block
+        }
+        if(next_block_index == -2) { //invalid index or current block is not allocated yet (free)
+            return -2;
+        }
+        curr_block_index = next_block_index;
+    }
+
+    //Remove the file's metadata 
+    files[file_index].in_use = false; 
+    files[file_index].name[0] = '\0';
+    files[file_index].file_size = 0; 
+    files[file_index].first_block_index = -1;
+    
+    return 0;
+}
