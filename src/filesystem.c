@@ -8,8 +8,8 @@ handles CRUD
 #include <string.h> //for strcpy 
 
 static FileMetadata files[MAX_FILES]; //array of file metadata
-
 static int find_file_index(const char *filename);
+
 
 /*
 init
@@ -24,6 +24,7 @@ void init_filesystem(void){
         files[i].in_use = false;
     }
 }
+
 
 /*
 Create File 
@@ -116,14 +117,31 @@ Write to the File
  
 */
 int write_file(const char *filename, const char *data) {
+    int file_index = find_file_index(filename);
 
+    //file not exist 
+    if (file_index == -1){
+        return -1;
+    }
+
+    
 }
+
 
 /* 
 Read from the File
 
 */
 int read_file(const char *filename, char *buffer){
+    int file_index = find_file_index(filename);
+    int first_block_index;
+
+    //file not exist 
+    if (file_index == -1){
+        return -1;
+    }
+
+    first_block_index = files[file_index].first_block_index;
 
 
 }
@@ -131,11 +149,13 @@ int read_file(const char *filename, char *buffer){
 
 /*
 List Files
-
+o	Iterate the metadata array
+        - print “Name” “Size” “Allocated Blocks” 
 */
 void list_files(void){
 
 }
+
 
 //helper 
 /*
