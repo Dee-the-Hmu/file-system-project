@@ -113,8 +113,11 @@ int delete_file(const char *filename) {
 
 
 /*
-Write to the File
- 
+Write to the File (Write data into allocated disk blocks.)
+o	Calculate needed blocks
+o	Find free blocks using the bitmap
+o	Allocate those free blocks 
+o	Store the data
 */
 int write_file(const char *filename, const char *data) {
     int file_index = find_file_index(filename);
@@ -129,8 +132,9 @@ int write_file(const char *filename, const char *data) {
 
 
 /* 
-Read from the File
-
+Read from the File (Retrieve previously stored data)
+o	Find the file’s allocated blocks 
+o	retrieve its data.
 */
 int read_file(const char *filename, char *buffer){
     int file_index = find_file_index(filename);
