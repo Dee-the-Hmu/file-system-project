@@ -4,7 +4,7 @@ Disk Allocation
 Free-Space Management on Bitmap
 */
 #ifndef DISK_H
-#define DISJ_H
+#define DISK_H
 
 #include <stdbool.h>
 
