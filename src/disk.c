@@ -64,7 +64,6 @@ free 1 block with index
 */
 
 int free_block(int block_index){
-
     if (!is_valid_block_index(block_index))
         return -1; 
     if(bitmap[block_index] == 0)
@@ -120,7 +119,6 @@ setter
 - 
 */
 int set_next_block(int block_index, int next_index){
-
     //invalid index or current block is not allocated yet (free)
     if(!is_valid_block_index(block_index) || bitmap[block_index] == 0)
         return -1; 
@@ -142,16 +140,14 @@ int set_next_block(int block_index, int next_index){
 
 /*
 Get the Index of Next Block 
-
 - return -2 for error 
 - else return the index of next block (can be -1 = end of the file)
-    */
+*/
 int get_next_block(int block_index){
-
     //invalid index or current block is not allocated yet (free)
     if(!is_valid_block_index(block_index) || bitmap[block_index] == 0)
         return -2; 
-    
+        
     return disk[block_index].next;
 }
 
