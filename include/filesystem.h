@@ -22,6 +22,7 @@ typedef struct {
     bool in_use; 
 } FileMetadata;
 
+void init_filesystem(void);
 int create_file(const char *filename);
 int delete_file(const char *filename);
 
