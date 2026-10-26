@@ -112,15 +112,63 @@ int delete_file(const char *filename) {
 }
 
 
-/*
+/* assume file is already created before writing
+*** C string = has '\0' at the end each bl
 Write to the File (Write data into allocated disk blocks.)
 o	Calculate needed blocks
 o	Find free blocks using the bitmap
-o	Allocate those free blocks 
-o	Store the data
+o	Allocate those free blocks and write the data to each block
+        #to remember, BLOCK_SIZE = 64 bytes 
+        - first create a chunk of data (63 bytes in size)
+            create a buffer_chunk[BLOCK_SIZE]
+            use strcpy(buffer_chunk, data + offset, bytes to copy)
+-   update the file metadata
+-   return
+        -2 (not enough free blocks)
 */
 int write_file(const char *filename, const char *data) {
+
+    //Calculate needed blocks 
+    int file_size = strlen(data); //get the file size - assuming only text file
+    int needed_blocks = file_size / BLOCK_SIZE; 
+
+    //make sure enough blocks are available 
+    int num_free_blocks = get_free_block_count();
+    if (num_free_blocks < needed_blocks){ //else return -2 
+        return -2; 
+    }
+
+    //allocate block and write at the block 
+    //get hold of the first block index
+    int first_block_index = -1; 
+
+    int offset = 0; 
+    while (offset +  (BLOCK_SIZE - 1) <=  file_size){ //not including the last chunk
+        char buffer_chunk[BLOCK_SIZE]; 
+
+        strncpy(buffer_chunk, data + offset, BLOCK_SIZE - 1); //syntax = strncpy(destination, source, bytes to copy);
+
+        int allocated_block_index = allocate_block();
+        if (allocated_block_index == -1){ //return -1 if full 
+            return -2; //no free blocks
+        }
+
+        if (first_block_index == -1){
+            first_block_index = allocated_block_index;
+        }
+
+        if (write_block(allocated_block_index, buffer_chunk) == -1){
+            return -1; //invalid index or block is not allocated yet
+        }
+
+        offset += (BLOCK_SIZE - 1);
+    }
+
+
+    //update the file meta data
     int file_index = find_file_index(filename);
+
+
 
     //file not exist 
     if (file_index == -1){
