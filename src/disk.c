@@ -25,7 +25,7 @@ void init_disk(void) {
         disk[i].data[0] = '\0'; //empty string
         disk[i].next = -1; // no next block  
 
-         bitmap[i] = 0;  // free 
+        bitmap[i] = 0;  // free 
     }
 }
 
@@ -43,7 +43,7 @@ int allocate_block(void){
 
     //Linear Search for the free block 
     for (int i = 0; i < NUM_BLOCKS; i++){
-        if (bitmap[i] == 0){ //found bbbthe free block
+        if (bitmap[i] == 0){ //found the free block
             bitmap[i] = 1;
             return i; 
         }
@@ -77,7 +77,7 @@ int free_block(int block_index){
 }
 
 
-/*
+/* setter and getter for block's data 
 Write to a Block 
 ***ASSUME the data is already chunked to fit into block size***
 
@@ -123,7 +123,7 @@ int set_next_block(int block_index, int next_index){
     if(!is_valid_block_index(block_index) || bitmap[block_index] == 0)
         return -1; 
 
-    //end of the file 
+    //end of the file for the current file/data
     if (next_index == -1){ 
         disk[block_index].next = -1; 
         return 0; 
