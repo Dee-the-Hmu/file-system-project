@@ -135,6 +135,11 @@ int write_file(const char *filename, const char *data) {
 Read from the File (Retrieve previously stored data)
 o	Find the file’s allocated blocks 
 o	retrieve its data.
+    return 
+        -1 = file not exist 
+        -2 = file reading error 
+        0 successful
+***! buffer passed by the caller must be large enough to hold the entire file
 */
 int read_file(const char *filename, char *buffer){
     int file_index = find_file_index(filename);
@@ -147,7 +152,34 @@ int read_file(const char *filename, char *buffer){
 
     first_block_index = files[file_index].first_block_index;
 
+    //find all the blocks and READ them 
+    int curr_block_index = first_block_index; 
+    int next_block_index; 
 
+    //init the output buffer
+    buffer[0] = '\0'; //since strcat searches for the existing '\0' before appending
+
+    //use another buffer to read each block 
+    char block_buffer[BLOCK_SIZE];
+
+    while(curr_block_index != -1){        
+        int read_block_return = read_block(curr_block_index, block_buffer); //success 0, invalid index or block is free (no data in it) -1
+
+        if(read_block_return != 0){
+            return -2; //invalid index OR a free/empty block
+        }
+
+        //append the current block buffer  to the output buffer
+        strcat(buffer, block_buffer); 
+
+        //get next block
+        next_block_index = get_next_block(curr_block_index); //success "next block index", end of chain -1, invalid index or the cur block index is not allocated yet -2
+        if(next_block_index == -2) { //invalid index or current block is not allocated yet (free)
+            return -2;
+        }
+        curr_block_index = next_block_index;
+    }
+    return 0; 
 }
 
 
