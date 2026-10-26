@@ -151,6 +151,19 @@ int get_next_block(int block_index){
     return disk[block_index].next;
 }
 
+/*
+filesystem when trying to write will check if there are ENOUGH free blocks
+*/
+int get_free_block_count(void){
+    int blocks = 0; 
+    for (int i = 0; i < NUM_BLOCKS; i++){
+        if (bitmap[i] == 0){
+            blocks++;
+        }
+    }
+    return blocks;
+}
+
 
 /* 
 helper - check if the block index is valid

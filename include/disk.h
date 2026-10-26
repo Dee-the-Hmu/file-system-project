@@ -28,4 +28,6 @@ int set_next_block(int block_index, int next_index);
 int get_next_block(int block_index);
 
 bool is_valid_block_index(int block_index);
+int get_free_block_count(void);
+
 #endif
