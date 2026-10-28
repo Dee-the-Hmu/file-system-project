@@ -84,22 +84,9 @@ int delete_file(const char *filename) {
 
     first_block_index = files[file_index].first_block_index;
 
-    //find all the blocks and free them 
-    //mark those block indices free in Bitmap
-    int curr_block_index = first_block_index; 
-    int next_block_index; 
-    while(curr_block_index != -1){
-        next_block_index = get_next_block(curr_block_index); //success "next block index", end of chain -1, invalid index or the cur block index is not allocated yet -2
-        
-        int free_block_return = free_block(curr_block_index); //success 0, already free -2, invalid the pass in curr_block_index -1
-
-        if(free_block_return != 0){
-            return -2; //invalid index OR already free block
-        }
-        if(next_block_index == -2) { //invalid index or current block is not allocated yet (free)
-            return -2;
-        }
-        curr_block_index = next_block_index;
+    //free all the blocks and mark them free in Bitmap
+    if (free_file_blocks(first_block_index) != 0){
+        return -2;
     }
 
     //Remove the file's metadata 
@@ -128,9 +115,17 @@ o	Allocate those free blocks and write the data to each block
 */
 int write_file(const char *filename, const char *data) {
 
+     //to update the file meta data
+    int file_index = find_file_index(filename);
+
+    //file not exist 
+    if (file_index == -1){
+        return -3;
+    }
+
     //Calculate needed blocks 
     int file_size = strlen(data); //get the file size - assuming only text file
-    int needed_blocks = file_size / BLOCK_SIZE; 
+    int needed_blocks = file_size / (BLOCK_SIZE - 1); 
 
     //make sure enough blocks are available 
     int num_free_blocks = get_free_block_count();
@@ -139,24 +134,41 @@ int write_file(const char *filename, const char *data) {
     }
 
     //allocate block and write at the block 
-    //get hold of the first block index
+    //get hold of the first block index to set the file's metadata first_index_block
+    //get hold of the previous block index to connect with the block's next 
     int first_block_index = -1; 
+    int previous_block_index = -1; 
 
     int offset = 0; 
     while (offset +  (BLOCK_SIZE - 1) <=  file_size){ //not including the last chunk
         char buffer_chunk[BLOCK_SIZE]; 
 
+        //copy 63 bytes into buffer_chunk 
         strncpy(buffer_chunk, data + offset, BLOCK_SIZE - 1); //syntax = strncpy(destination, source, bytes to copy);
+
+        //add the terminating '\0' at the end of each chunk
+        buffer_chunk[BLOCK_SIZE - 1] = '\0';
 
         int allocated_block_index = allocate_block();
         if (allocated_block_index == -1){ //return -1 if full 
             return -2; //no free blocks
         }
 
+        //if there is a previous block index, connect with it (set its next -> to current allocated block index )
+        if (previous_block_index != -1){
+           if (set_next_block(previous_block_index, allocated_block_index) != 0){
+                return -2; //invalid index or block is not allocated yet
+            }
+        }
+        //update the previous block index 
+        previous_block_index = allocated_block_index; 
+
+        //set the first_block index if not set it yet (this is the first block)
         if (first_block_index == -1){
             first_block_index = allocated_block_index;
         }
 
+        //only write to the block (if no error occurs on the way)
         if (write_block(allocated_block_index, buffer_chunk) == -1){
             return -1; //invalid index or block is not allocated yet
         }
@@ -164,18 +176,43 @@ int write_file(const char *filename, const char *data) {
         offset += (BLOCK_SIZE - 1);
     }
 
+    //for the final chunk/block (the last chunk may NOT fill an entire block) --> only copy the exact size 
+    int remaining = file_size - offset; 
+    if (remaining > 0){
+        char buffer_chunk[BLOCK_SIZE]; 
 
-    //update the file meta data
-    int file_index = find_file_index(filename);
+        strncpy(buffer_chunk, data + offset, remaining); //copy exactly that size of remaining
+        buffer_chunk[remaining] = '\0';
 
+        int allocated_block_index = allocate_block();
+        if (allocated_block_index == -1){ //return -1 if full 
+            return -2; //no free blocks
+        }
 
+        //if there is a previous block index, connect with it (set its next -> to current allocated block index )
+        if (previous_block_index != -1){
+           if (set_next_block(previous_block_index, allocated_block_index) != 0){
+                return -2; //invalid index or block is not allocated yet
+            }
+        }
+        //update the previous block index 
+        previous_block_index = allocated_block_index; 
 
-    //file not exist 
-    if (file_index == -1){
-        return -1;
+        //set the first_block index if not set it yet (this is the first block)
+        if (first_block_index == -1){
+            first_block_index = allocated_block_index;
+        }
+
+        //only write to the block (if no error occurs on the way)
+        if (write_block(allocated_block_index, buffer_chunk) == -1){
+            return -1; //invalid index or block is not allocated yet
+        }
     }
 
-    
+    files[file_index].file_size = file_size;
+    files[file_index].first_block_index = first_block_index;
+
+    return 0;    
 }
 
 
@@ -253,4 +290,30 @@ static int find_file_index(const char *filename){
         }
     }
     return -1;
+}
+
+/*
+find all the blocks of a file and free them 
+mark those block indices free in Bitmap
+*/
+static int free_file_blocks(int first_block_index){
+    int curr_block_index = first_block_index; 
+    int next_block_index; 
+    while(curr_block_index != -1){
+        next_block_index = get_next_block(curr_block_index); //success "next block index", end of chain -1, invalid index or the cur block index is not allocated yet -2
+
+        if(next_block_index == -2) { //invalid index or current block is not allocated yet (free)
+            return -2;
+        }
+        
+        int free_block_return = free_block(curr_block_index); //success 0, already free -2, invalid the pass in curr_block_index -1
+
+        if(free_block_return != 0){
+            return -2; //invalid index OR already free block
+        }
+        
+        curr_block_index = next_block_index;
+    }
+
+    return 0; 
 }
