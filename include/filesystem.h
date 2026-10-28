@@ -31,5 +31,6 @@ int read_file(const char *filename, char *buffer);
 
 void list_files(void);
 
+int get_file_size(const char *filename); 
 
 #endif

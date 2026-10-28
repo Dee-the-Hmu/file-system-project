@@ -39,7 +39,10 @@ Create File
     - create the metadata
     - set its filename / all other metadata fields
     - return 0 (success)
-- return -1 (no available space)
+- return 
+    -2 filename already exist
+    -1 (no available space)
+    0 success
 - ADDON: can handle the differrent errors with different error codes
 */
 int create_file(const char *filename){
@@ -50,7 +53,7 @@ int create_file(const char *filename){
     //search if filename already exist 
     for (int i = 0; i < MAX_FILES; i++){
         if (files[i].in_use && strcmp(files[i].name, filename) == 0) {
-            return -1;
+            return -2;
         }
     }
     //otherwise, create file (add its metadata at available space)
@@ -311,6 +314,16 @@ void list_files(void){
     }
 }
 
+int get_file_size(const char *filename){
+    int file_index = find_file_index(filename);
+
+    if (file_index == -1){
+        return -1; //file does NOT exist
+    }
+
+    return files[file_index].file_size; 
+}
+
 
 //helper 
 /*
@@ -329,6 +342,9 @@ static int find_file_index(const char *filename){
 /*
 find all the blocks of a file and free them 
 mark those block indices free in Bitmap
+return
+    -2 invalid index or already free block
+    0 success
 */
 static int free_file_blocks(int first_block_index){
     int curr_block_index = first_block_index; 
