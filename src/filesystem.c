@@ -6,9 +6,12 @@ handles CRUD
 #include "disk.h"
 #include <stdbool.h>
 #include <string.h> //for strcpy 
+#include <stdio.h> 
 
 static FileMetadata files[MAX_FILES]; //array of file metadata
 static int find_file_index(const char *filename);
+static int free_file_blocks(int first_block_index);
+static int num_allocated_blocks(const char *filename);
 
 
 /*
@@ -17,6 +20,9 @@ init
 - each elem initialized
 */
 void init_filesystem(void){
+    //init disk 
+    init_disk(); 
+
     for (int i = 0; i < MAX_FILES; i++) {
         files[i].name[0] = '\0';
         files[i].file_size = 0; 
@@ -126,14 +132,14 @@ int write_file(const char *filename, const char *data) {
         return -3;
     }
 
-    //if updating the file with new content (older file blocks exist --> free them)
-    if (files[file_index].first_block_index != -1) {
-        if(free_file_blocks(files[file_index].first_block_index) != 0){
-            return -2; 
-        }
+    //see if the file will fit 
+    //if there is content in the file (these blocks will be freed) count them as free 
+    int num_blocks_will_be_freed = num_allocated_blocks(filename);
+    if(num_blocks_will_be_freed < 0){
+        return -2; //file does not exist or invalid index 
     }
 
-    //Calculate needed blocks 
+    // Calculate needed blocks 
     int data_per_block = BLOCK_SIZE - 1; //the terminating '\0' at the end of each chunk
 
     int file_size = strlen(data); //get the file size - assuming only text file
@@ -141,9 +147,20 @@ int write_file(const char *filename, const char *data) {
 
     //make sure enough blocks are available 
     int num_free_blocks = get_free_block_count();
-    if (num_free_blocks < needed_blocks){ //else return -2 
+    if (needed_blocks > num_free_blocks + num_blocks_will_be_freed){ //else return -2 
         return -2; 
     }
+
+    //if updating the file with new content (older file blocks exist --> free them)
+    if (files[file_index].first_block_index != -1) {
+        if(free_file_blocks(files[file_index].first_block_index) != 0){
+            return -2; 
+        }
+    }
+
+    //update the metadata (old file's data are gone/freed)
+    files[file_index].first_block_index = -1; 
+    files[file_index].file_size = 0; 
 
     //allocate block and write at the block 
     //get hold of the first block index to set the file's metadata first_index_block
@@ -157,6 +174,10 @@ int write_file(const char *filename, const char *data) {
         //allocate a block --> fail if full 
         int allocated_block_index = allocate_block();
         if (allocated_block_index == -1){ //return -1 if full 
+
+            //*** if can't allocate a block--> clean up or rollback */
+            if(first_block_index != -1)
+                free_file_blocks(first_block_index);
             return -2; //no free blocks
         }
         
@@ -183,6 +204,11 @@ int write_file(const char *filename, const char *data) {
         //if there is a previous block index, connect with it (set the previous block's next -> to current allocated block index )
         if (previous_block_index != -1){
            if (set_next_block(previous_block_index, allocated_block_index) != 0){
+                
+                //*** if can't set the chain--> clean up or rollback */
+                free_block(allocated_block_index); //this newly allocated block is not linked yet
+                if(first_block_index != -1)
+                    free_file_blocks(first_block_index);
                 return -2; //invalid index or block is not allocated yet
             }
         }
@@ -196,6 +222,9 @@ int write_file(const char *filename, const char *data) {
 
         //only write to the block (if no error occurs on the way)
         if (write_block(allocated_block_index, buffer_chunk) == -1){
+
+            //*** if can't write --> clean up or rollback */
+            free_file_blocks(first_block_index);
             return -2; //invalid index or block is not allocated yet
         }
         offset += current_chunk_size;
@@ -267,6 +296,8 @@ o	Iterate the metadata array
         - print “Name” “Size” “Allocated Blocks” 
 */
 void list_files(void){
+
+    //syntax = % [flags] [width] type
     printf("%-32s %-10s %-10s\n", "Filename", "Size (bytes)", "Blocks"); //syntax %s = string, %d = integer,  - = left align, reverse 32 char spacs 
     printf("--------------------------------------------------------\n");
     for(int i = 0; i < MAX_FILES; i++){
@@ -314,7 +345,6 @@ static int free_file_blocks(int first_block_index){
         if(free_block_return != 0){
             return -2; //invalid index OR already free block
         }
-        
         curr_block_index = next_block_index;
     }
     return 0; 
@@ -352,6 +382,5 @@ static int num_allocated_blocks(const char *filename){
         }
         curr_block_index = next_block_index; 
     }
-
-    return 0; 
+    return total; 
 }
