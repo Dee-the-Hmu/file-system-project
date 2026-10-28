@@ -5,8 +5,9 @@ orchestrates filesystem and user interface
 #include "filesystem.h"
 #include <stdio.h> //for EOF 
 #include <string.h>
-#include <ctype.h> //for isspace() 
-#include <ctype.h> //isalpha()
+#include <ctype.h> //for isspace(), isalpha()
+#include <stdbool.h>
+#include <string.h> //for strcpy()
 
 static void display_menu(void);
 static int get_user_menu_choice(void);
@@ -31,28 +32,32 @@ int main(void){
     init_filesystem(); 
     int choice = 0; 
 
-    while (choice != 6){
+    while (true){
+        display_menu();
         choice = get_user_menu_choice(); 
 
         switch (choice){
+            case -1:
+                printf("Invalid choice. Please enter 1-6\n");
+                break;
             case 1: //create file
-
+                handle_create_file();
                 break; 
             case 2: //write file
-            
+                handle_write_file();
                 break; 
             case 3: //read file
-            
+                handle_read_file();
                 break; 
             case 4: //delete file
-            
+                handle_delete_file();
                 break; 
             case 5: // list file
                 list_files(); 
                 break; 
             case 6: //exit 
                 printf("Exiting...");
-                return; 
+                return 0; 
         }
     }// end of while loop 
 
@@ -128,40 +133,45 @@ isalpha() and isspace() require the value to be either EOF or "unsigned char" (h
 
 */
 static int get_filename(char *filename){
+
+    char user_input[MAX_FILENAME + 1]; //33 bytes (will get rid of the \n to have 32 bytes limit) = up to 31 filename chars + '\n' + '\0'
     
     printf("Enter filename (MAX 31 characters): "); 
-    if ( fgets(filename, MAX_FILENAME, stdin) != NULL) { // syntax = fgets(destination, max_size, input_source);
+    if ( fgets(user_input, sizeof(user_input), stdin) != NULL) { // syntax = fgets(destination, max_size, input_source);
 
-        //*** if a user presses Enter at the end, we must substitute that first \n with \0 
-        filename[strcspn(filename, "\n")] = '\0'; //syntax = strcspn(string, characters_to_find)
-
-        //if empty, reject 
-        if (filename[0] == '\0'){
-            printf("Filename cannot be empty!\n");
-            return -2; //user error (empty filename)
-        }
-        //if longer than 31 chars, reject 
-        //filename must be less than 31 characters with \n at the end 
-        if ( strchr(filename, '\n') == NULL) { //strchr(string, char) = returns a ptr to the character (if no \n, userinput is too long)
+        //if longer than 32 chars, reject 
+        //filename must be less than 32 characters with \n at the end 
+        if ( strchr(user_input, '\n') == NULL) { //strchr(string, char) = returns a ptr to the character (if no \n, userinput is too long)
             printf("Filename is too long!\n");
 
             //discard the rest
             discard_rest_of_user_input(); 
             return -2; //user error (file name too long)
         }
+
+        //only after checking \n is within the 31 char length, sub it with \0 to mark the end of the filename (a C string)
+        //*** if a user presses Enter at the end, we must substitute that first \n with \0 
+        user_input[strcspn(user_input, "\n")] = '\0'; //syntax = strcspn(string, characters_to_find)
+
+        //if empty, reject 
+        if (user_input[0] == '\0'){
+            printf("Filename cannot be empty!\n");
+            return -2; //user error (empty filename)
+        }
         //if includes any other spaces, tabes, newlines, reject 
         //if the first char is not a letter, reject 
-        for (int i = 0; filename[i] != '\0'; i++){
-            if(isspace((unsigned char)filename[i]) ) {
+        for (int i = 0; user_input[i] != '\0'; i++){
+            if(isspace((unsigned char)user_input[i]) ) {
                 printf("Invalid filename!\n");
                 return -2; 
             }
         }
         //if not start with a letter, reject
-        if (!isalpha((unsigned char)filename[0])){
+        if (!isalpha((unsigned char)user_input[0])){
             printf("First character must be a letter!");
             return -2; 
         }
+        strcpy(filename, user_input); //copy validated filename (max 31 characters + \0)
         return 0; 
     }
     return -1; //fgets() fails 
@@ -205,20 +215,64 @@ static void handle_create_file(void){
 
 /* 
 handle writing to a file
-- first get the user input
+- get filename
+- create a buffer large enough to store the user's input using the max file size
+- get the user input
 - store it in a buffer
+    fgets() = read 1 line...syntax = fgets(destination, max_size, input_source)
+    fgets() **** preserves \n
 - call write_file
 */
 static void handle_write_file(void){
+    //get filename
     char filename[MAX_FILENAME];
-
     if (get_filename(filename) != 0) 
         return; 
 
-    
+    //create a buffer 
+    char buffer[MAX_FILE_SIZE + 1];
+    char each_line_buffer[256];
 
-    
+    buffer[0] = '\0'; //buffer = initially unintialized, this makes an empty C string for strcat() to append
 
+    //get user's input
+    bool finished_reading = false;
+
+    printf("Enter file contents.\n");
+    printf("Type :wq on a new line when finished: \n");
+
+    while (fgets(each_line_buffer, sizeof(each_line_buffer), stdin) != NULL){
+
+        if (strcmp(each_line_buffer, ":wq\n") == 0){
+            finished_reading = true; 
+            break;
+        }
+
+        //make sure it don't exceed the max file size
+        if (strlen(buffer) + strlen(each_line_buffer) > MAX_FILE_SIZE){
+            printf("File exceeds maximun size!\n");
+            return; 
+        }
+
+        strcat(buffer, each_line_buffer);
+    }
+
+    if(!finished_reading){
+        printf("Error reading file content\n");
+        return; 
+    }
+
+    int write_file_return = write_file(filename, buffer);
+
+    if (write_file_return == 0){
+        printf("File written successfully\n");
+    }
+    else if (write_file_return == -2){
+        printf("Error writing the file: not enough memory/free block\n");
+    }
+    else if (write_file_return == -3){
+        printf("File does not exist\n");
+    }
 }
 
 /* 
@@ -246,7 +300,7 @@ static void handle_read_file(void){
 
     int read_file_return = read_file(filename, buffer);
     if (read_file_return == -2){
-        print("File Reading Error: corrupted block chain\n");
+        printf("File Reading Error: corrupted block chain\n");
     }
     
     else if (read_file_return == 0){
