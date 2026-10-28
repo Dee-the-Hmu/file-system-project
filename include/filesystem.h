@@ -14,6 +14,7 @@ will keep an array of file-metadata
 
 #define MAX_FILENAME 32 //31 characters with terminator '\0'
 #define MAX_FILES 100 //for metadata array 
+#define MAX_FILE_SIZE (NUM_BLOCKS * (BLOCK_SIZE - 1))
 
 typedef struct {
     char name[MAX_FILENAME]; 
