@@ -5,7 +5,7 @@
 *.o
 
 # Compiled Executable
-mini-fs
+mini-file-system
 
 # OS / editor
 .DS_Store
