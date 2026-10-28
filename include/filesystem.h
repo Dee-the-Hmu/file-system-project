@@ -11,6 +11,7 @@ will keep an array of file-metadata
 #define FILESYSTEM_H
 
 #include <stdbool.h>
+#include "disk.h"
 
 #define MAX_FILENAME 32 //31 characters with terminator '\0'
 #define MAX_FILES 100 //for metadata array 

@@ -3,7 +3,6 @@ handles CRUD
 */
 
 #include "filesystem.h"
-#include "disk.h"
 #include <stdbool.h>
 #include <string.h> //for strcpy 
 #include <stdio.h> 
