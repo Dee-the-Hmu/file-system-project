@@ -112,6 +112,9 @@ o	Allocate those free blocks and write the data to each block
 -   update the file metadata
 -   return
         -2 (not enough free blocks)
+        -3 (file doesn't exist)
+        0 success
+
 */
 int write_file(const char *filename, const char *data) {
 
@@ -121,6 +124,13 @@ int write_file(const char *filename, const char *data) {
     //file not exist 
     if (file_index == -1){
         return -3;
+    }
+
+    //if updating the file with new content (older file blocks exist --> free them)
+    if (files[file_index].first_block_index != -1) {
+        if(free_file_blocks(files[file_index].first_block_index) != 0){
+            return -2; 
+        }
     }
 
     //Calculate needed blocks 
@@ -186,7 +196,7 @@ int write_file(const char *filename, const char *data) {
 
         //only write to the block (if no error occurs on the way)
         if (write_block(allocated_block_index, buffer_chunk) == -1){
-            return -1; //invalid index or block is not allocated yet
+            return -2; //invalid index or block is not allocated yet
         }
         offset += current_chunk_size;
     }
@@ -257,7 +267,17 @@ o	Iterate the metadata array
         - print “Name” “Size” “Allocated Blocks” 
 */
 void list_files(void){
-
+    printf("%-32s %-10s %-10s\n", "Filename", "Size (bytes)", "Blocks"); //syntax %s = string, %d = integer,  - = left align, reverse 32 char spacs 
+    printf("--------------------------------------------------------\n");
+    for(int i = 0; i < MAX_FILES; i++){
+        if (files[i].in_use == true){
+            
+            printf("%-32s %-10d %-10d\n",
+                files[i].name,
+                files[i].file_size,
+                num_allocated_blocks(files[i].name));
+        }
+    }
 }
 
 
@@ -296,6 +316,41 @@ static int free_file_blocks(int first_block_index){
         }
         
         curr_block_index = next_block_index;
+    }
+    return 0; 
+}
+
+/*
+find the number of allocated blocks for a file
+return 
+    -1 file does not exist
+    -2 invalid index or current block is not allocated (invalid block chain)
+    else return the total 
+*/
+static int num_allocated_blocks(const char *filename){
+    int file_index = find_file_index(filename); 
+
+    if(file_index == -1){
+        return -1; //does not exist 
+    }
+
+    int first_block_index = files[file_index].first_block_index; 
+
+    if (first_block_index == -1){ //no blocks allocated for this file 
+        return 0; 
+    }
+
+    int total = 0; 
+    int curr_block_index = first_block_index; 
+    int next_block_index; 
+    while(curr_block_index != -1){
+        total++; 
+        
+        next_block_index = get_next_block(curr_block_index); 
+        if(next_block_index == -2){ //invalid index or current block is not allocated yet (free)
+            return -2; 
+        }
+        curr_block_index = next_block_index; 
     }
 
     return 0; 
