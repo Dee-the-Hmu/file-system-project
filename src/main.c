@@ -1,70 +1,66 @@
-/*
-orchestrates filesystem and user interface
-*/
-
 #include "filesystem.h"
-#include <stdio.h> //for EOF 
-#include <string.h>
-#include <ctype.h> //for isspace(), isalpha()
+#include <ctype.h>
 #include <stdbool.h>
-#include <string.h> //for strcpy()
+#include <stdio.h>
+#include <string.h>
+
+#define NAME_LIMIT 8
+
+enum menu_choice {
+    MENU_INVALID = -1,
+    MENU_CREATE = 1,
+    MENU_WRITE = 2,
+    MENU_READ = 3,
+    MENU_DELETE = 4,
+    MENU_LIST = 5,
+    MENU_EXIT = 6
+};
 
 static void display_menu(void);
-static int get_user_menu_choice(void);
+static enum menu_choice get_user_menu_choice(void);
 static void discard_rest_of_user_input(void);
+static int get_filename(char *filename);
 
 static void handle_create_file(void);
 static void handle_write_file(void);
 static void handle_read_file(void);
 static void handle_delete_file(void);
 
+int main(void)
+{
+    init_filesystem();
 
-/*
-- init file (init disk in there)
--  int choice = 0
-- while(choice != 6)
-    - get users choice 
-    - call respective function
-
-
-*/
-int main(void){
-    init_filesystem(); 
-    int choice = 0; 
-
-    while (true){
+    while (true) {
         display_menu();
-        choice = get_user_menu_choice(); 
 
-        switch (choice){
-            case -1:
+        switch (get_user_menu_choice()) {
+            case MENU_INVALID:
                 printf("Invalid choice. Please enter 1-6\n");
                 break;
-            case 1: //create file
+            case MENU_CREATE:
                 handle_create_file();
-                break; 
-            case 2: //write file
+                break;
+            case MENU_WRITE:
                 handle_write_file();
-                break; 
-            case 3: //read file
+                break;
+            case MENU_READ:
                 handle_read_file();
-                break; 
-            case 4: //delete file
+                break;
+            case MENU_DELETE:
                 handle_delete_file();
-                break; 
-            case 5: // list file
-                list_files(); 
-                break; 
-            case 6: //exit 
+                break;
+            case MENU_LIST:
+                list_files();
+                break;
+            case MENU_EXIT:
                 printf("Exiting...");
-                return 0; 
+                return 0;
         }
-    }// end of while loop 
+    }
+}
 
-} //end of main
-
-//helpers 
-static void display_menu(void){
+static void display_menu(void)
+{
     printf("\n");
     printf("=================================\n");
     printf("       FILE MANAGEMENT SYSTEM\n");
@@ -85,7 +81,8 @@ get user's choice
         -1 invalid input or invalid choice
         else user's choice
 */
-static int get_user_menu_choice(void){
+static enum menu_choice get_user_menu_choice(void)
+{
     int choice; 
 
     //scanf() returns 1 if it successfully reads 1 integer
@@ -94,17 +91,17 @@ static int get_user_menu_choice(void){
 
         //discard
         discard_rest_of_user_input(); 
-        return -1; 
+        return MENU_INVALID;
     }
 
     //also discard even if we can read the choice since scanf() reads the integer only, not the rest of the line
     //make sure each input operation starts with a clean stdin buffer
     discard_rest_of_user_input(); 
     
-    if (choice < 1 || choice > 6)
-        return -1; 
+    if (choice < MENU_CREATE || choice > MENU_EXIT)
+        return MENU_INVALID;
 
-    return choice; 
+    return (enum menu_choice)choice;
 }
 
 /* 
@@ -132,26 +129,20 @@ strcspn(string, characters_to_find) returns
 isalpha() and isspace() require the value to be either EOF or "unsigned char" (hence the casting)
 
 */
-static int get_filename(char *filename){
-
-    char user_input[MAX_FILENAME + 1]; //33 bytes (will get rid of the \n to have 32 bytes limit) = up to 31 filename chars + '\n' + '\0'
+static int get_filename(char *filename)
+{
+    char user_input[NAME_LIMIT + 2];
     
-    printf("Enter filename (MAX 31 characters): "); 
-    if ( fgets(user_input, sizeof(user_input), stdin) != NULL) { // syntax = fgets(destination, max_size, input_source);
+    printf("Enter filename (MAX %d characters): ", NAME_LIMIT);
+    if (fgets(user_input, sizeof(user_input), stdin) != NULL) {
 
-        //if longer than 32 chars, reject 
-        //filename must be less than 32 characters with \n at the end 
-        if ( strchr(user_input, '\n') == NULL) { //strchr(string, char) = returns a ptr to the character (if no \n, userinput is too long)
+        if (strchr(user_input, '\n') == NULL) {
             printf("Filename is too long!\n");
-
-            //discard the rest
             discard_rest_of_user_input(); 
-            return -2; //user error (file name too long)
+            return -2;
         }
 
-        //only after checking \n is within the 31 char length, sub it with \0 to mark the end of the filename (a C string)
-        //*** if a user presses Enter at the end, we must substitute that first \n with \0 
-        user_input[strcspn(user_input, "\n")] = '\0'; //syntax = strcspn(string, characters_to_find)
+        user_input[strcspn(user_input, "\n")] = '\0';
 
         //if empty, reject 
         if (user_input[0] == '\0'){
@@ -168,10 +159,10 @@ static int get_filename(char *filename){
         }
         //if not start with a letter, reject
         if (!isalpha((unsigned char)user_input[0])){
-            printf("First character must be a letter!");
+            printf("First character must be a letter!\n");
             return -2; 
         }
-        strcpy(filename, user_input); //copy validated filename (max 31 characters + \0)
+        strcpy(filename, user_input); // copy the validated, null-terminated name
         return 0; 
     }
     return -1; //fgets() fails 
