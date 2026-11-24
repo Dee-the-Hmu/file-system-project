@@ -16,6 +16,30 @@ typedef struct {
     int next; 
 } Block;
 
+//prof provided structs
+union block { 
+	struct { 
+		int back; 
+		int frwd; 
+		int free; //unused entries in this sector
+		
+		struct { 
+			char type; 
+			char name[9]; 
+			int link;
+			short size; 
+		} dir[25]; //array of 25 directory entries 
+	} directory;
+	
+	 struct { 
+		int backf; 
+		int frwdf; 
+		char userdata[504]; 
+	} data; 
+};
+
+extern union block sector[100]; //extern means sector exists somewhere else (each .c file uses the same sector array)
+
 void init_disk(void); 
 int allocate_block(void); 
 int free_block(int block_index); 
