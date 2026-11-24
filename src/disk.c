@@ -1,7 +1,8 @@
 #include "disk.h"
 
 #include <string.h> //for strcpy
-#include <stdbool.h> //to return boolean 
+#include <stdbool.h> //to return boolean
+#include <stdio.h> //for printf 
 
 /*
 a block = a struct instance 
@@ -13,7 +14,18 @@ will hold
 static Block disk[NUM_BLOCKS]; // static = private to disk.c file
 static int bitmap[NUM_BLOCKS];
 
+union block sector[NUM_SECTORS];
+
 static bool is_valid_block_index(int block_index);
+
+//verify the system's int, directory entry, directory sector,  filedat sector, union sizes with sizeof as Prof stated
+void verify_sizes(void){
+    printf("\nsize of int = %zu\n", sizeof(int));
+    printf("size of directory sector = %zu\n", sizeof(sector[0].directory));
+    printf("size of directory entry = %zu\n", sizeof(sector[0].directory.dir[0]));
+    printf("size of file data sector = %zu\n", sizeof(sector[0].data));
+    printf("sizeof (union block) = %zu\n", sizeof(union block));
+}
 
 /*
 init

@@ -28,6 +28,8 @@ static void handle_delete_file(void);
 
 int main(void)
 {
+    verify_sizes();
+    
     init_filesystem();
 
     while (true) {

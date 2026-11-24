@@ -8,8 +8,13 @@ Free-Space Management on Bitmap
 
 #include <stdbool.h>
 
+
 #define NUM_BLOCKS 100
 #define BLOCK_SIZE 64 //64 bytes per block
+
+//use prof suggested names
+#define NUM_SECTORS 100 
+#define SECTOR_SIZE 512 //bytes 
 
 typedef struct {
     char data[BLOCK_SIZE];
@@ -39,6 +44,9 @@ union block {
 };
 
 extern union block sector[100]; //extern means sector exists somewhere else (each .c file uses the same sector array)
+
+//verify the system's int, directory entry, directory sector,  filedat sector, union sizes with sizeof as Prof stated
+void verify_sizes(void);
 
 void init_disk(void); 
 int allocate_block(void); 
