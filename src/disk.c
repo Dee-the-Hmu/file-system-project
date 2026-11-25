@@ -65,12 +65,42 @@ int buildList(void){
     return 0; // success
 }
 
+
+/* 
+remove_free_sector() 
+    Removes and returns one free sector.
+    temp = hold the head
+    assign the head to the cur_head->link (next)
+    free the temp (because the node is allocated with malloc))
+returns 
+    -1 if no free sector 
+    else, index of the free sector
+*/
+int remove_free_sector(void){
+    if(free_list_head == NULL){
+        return -1; 
+    }
+
+    struct nodeType *temp = free_list_head;
+    int free_sector_index = temp->info; 
+    
+    free_list_head= free_list_head->link; 
+    free(temp); 
+
+    return free_sector_index; 
+}
+
+
 /*
 init
 - an array of 100 Blocks
 - Bitmap where all items = 0 (free)
+return
 */
 void init_disk(void) {
+    
+    /* TODO: init sector 0 as the root directory*/
+    buildList();
     for (int i = 0; i < NUM_BLOCKS; i++){
         disk[i].data[0] = '\0'; //empty string
         disk[i].next = -1; // no next block  
