@@ -62,7 +62,7 @@ int buildList(void);
 int remove_free_sector(void);
 int insert_free_sector(int sector_number);
 
-void init_disk(void); 
+int init_disk(void); 
 int allocate_block(void); 
 int free_block(int block_index); 
 

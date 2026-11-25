@@ -4,7 +4,8 @@
 #include <stdbool.h> //to return boolean
 #include <stdio.h> //for printf 
 #include <stdlib.h> // for malloc() and free()
-/*
+
+/* old code (kept to observe the idea behind the first project version)
 a block = a struct instance 
 
 will hold 
@@ -17,10 +18,17 @@ static int bitmap[NUM_BLOCKS];
 union block sector[NUM_SECTORS];
 struct nodeType *free_list_head = NULL;
 
-static bool is_valid_block_index(int block_index);
-static void clean_up_linked_list(struct nodeType *node);
+static bool is_valid_block_index(int block_index); //DELETE
 
-//verify the system's int, directory entry, directory sector,  filedat sector, union sizes with sizeof as Prof stated
+static bool is_valid_sector_index(int sector_number);
+static void clean_up_linked_list(struct nodeType *node);
+static int init_directory(int sector_number);
+
+/* 
+verify the system's 
+int, directory entry, directory sector, filedata sector, union sizes 
+with sizeof 
+*/
 void verify_sizes(void){
     printf("\nsize of int = %zu\n", sizeof(int));
     printf("size of directory sector = %zu\n", sizeof(sector[0].directory));
@@ -29,8 +37,9 @@ void verify_sizes(void){
     printf("sizeof (union block) = %zu\n", sizeof(union block));
 }
 
+
 /*
- build the Free-Sector Linked List (creates nodes and link them for sectors 1-99)
+build the Free-Sector Linked List (creates nodes and link them for sectors 1-99)
 return 0 success
         -1 error 
  */
@@ -40,8 +49,7 @@ int buildList(void){
     for(int i = 1; i < NUM_SECTORS; i++){
         struct nodeType *new_node = malloc(sizeof(struct nodeType));
 
-        // check malloc error
-        // if error, also clean up the free sector linked list
+        // if malloc error occurs, clean up the already established free-sector linked list
         // set free_list_head back to NULL 
         if (new_node == NULL){
             clean_up_linked_list(free_list_head); 
@@ -61,7 +69,6 @@ int buildList(void){
         }
         prev = new_node; 
     }
-
     return 0; // success
 }
 
@@ -108,6 +115,7 @@ int insert_free_sector(int sector_number){
     }
     struct nodeType *new_node = malloc(sizeof(struct nodeType)); 
 
+    // malloc error
     if (new_node == NULL){
         return -1; 
     }
@@ -121,20 +129,31 @@ int insert_free_sector(int sector_number){
 
 /*
 init
-- an array of 100 Blocks
-- Bitmap where all items = 0 (free)
-return
+- root directory for index 0 
+- build the free sector linked list for index 1-99
 */
-void init_disk(void) {
+int init_disk(void) {
     
-    /* TODO: init sector 0 as the root directory*/
-    buildList();
+    // init sector 0 as the root directory
+    if (init_directory(0) != 0){
+        return -1; 
+    }
+    sector[0].directory.frwd = -1; //project requires root's frwd to be -1
+
+    if (buildList() != 0){
+        return -1; 
+    }
+
+    return 0; 
+
+    /* old code (kept to observe the idea behind the first project version)
     for (int i = 0; i < NUM_BLOCKS; i++){
         disk[i].data[0] = '\0'; //empty string
         disk[i].next = -1; // no next block  
 
         bitmap[i] = 0;  // free 
     }
+    */ 
 }
 
 
@@ -283,6 +302,13 @@ static bool is_valid_block_index(int block_index) {
     return true; 
 }
 
+static bool is_valid_sector_index(int sector_number) {
+    if (sector_number < 1 || sector_number > NUM_SECTORS - 1){
+        return false; 
+    }
+    return true; 
+}
+
 //helper - clean up the linked list if an error happens
 static void clean_up_linked_list(struct nodeType *cur_node){
     
@@ -291,4 +317,24 @@ static void clean_up_linked_list(struct nodeType *cur_node){
         free(cur_node);
         cur_node = temp; 
     }
+}
+
+// helper - initialize directory 
+static int init_directory(int sector_number){
+    if (!is_valid_sector_index(sector_number)){
+        return -1; 
+    }
+
+    sector[sector_number].directory.back = -1; 
+    sector[sector_number].directory.frwd = 0; //as in the project requirement, 0 means the end of a directory chain 
+    sector[sector_number].directory.free = 25; 
+
+    for(int i = 0; i < 25; i++){
+        sector[sector_number].directory.dir[i].type = 'F'; //unused
+        sector[sector_number].directory.dir[i].name[0] = '\0';
+        sector[sector_number].directory.dir[i].link = 0; 
+        sector[sector_number].directory.dir[i].size = 0; 
+    }
+
+    return 0; 
 }
