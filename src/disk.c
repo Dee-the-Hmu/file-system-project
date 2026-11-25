@@ -92,6 +92,34 @@ int remove_free_sector(void){
 
 
 /*
+insert a free sector()
+    create a free sector nodeType with the sector_number
+    insert at the beginning of the linked list
+    assign node->link = free_list_head
+    assign free_list_head = node 
+
+returns 
+    -1 if invalid sector_number or couldn't insert
+   else 0 (success)
+*/
+int insert_free_sector(int sector_number){
+    if ((sector_number > 99) || (sector_number < 1)){
+        return -1; 
+    }
+    struct nodeType *new_node = malloc(sizeof(struct nodeType)); 
+
+    if (new_node == NULL){
+        return -1; 
+    }
+    new_node->info = sector_number; 
+    new_node->link = free_list_head;
+    free_list_head = new_node; 
+
+    return 0; 
+}
+
+
+/*
 init
 - an array of 100 Blocks
 - Bitmap where all items = 0 (free)

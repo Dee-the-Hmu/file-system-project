@@ -60,7 +60,7 @@ void verify_sizes(void);
 // required operations buildList, Remove, Insert 
 int buildList(void);
 int remove_free_sector(void);
-int insert(int sector_number);
+int insert_free_sector(int sector_number);
 
 void init_disk(void); 
 int allocate_block(void); 
