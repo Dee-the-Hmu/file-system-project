@@ -239,6 +239,37 @@ int close_file(void){
 }
 
 
+/* 
+Write File 
+* only 1 file is opened at a time * 
+- validate whether a file is open, its access_mode must be 'I' or 'U'
+- check the directory.dir[open_file_state.directory_entry_index].link 
+    - if link is 0
+        allocate the first data sector - use remove_free_sector
+    - else
+        while link != 0 
+            follow the link and go to sector[link] and 
+            follow the sector[link].data.frwd containing current_position
+
+    - if the current data can't fit into there (check with 504 - current_position < bytes_to_write)
+        - allocate more data sectors (extends the file)
+    - insert data at the current_position
+    - update the file's size and link ptrs
+
+    
+*/
+int write_file(const char *data, int bytes_to_write){
+    if (!open_file_state.is_open || 
+        (open_file_state.access_mode != MODE_INPUT &&
+        open_file_state.access_mode != MODE_UPDATE)){
+            return -1; 
+        }
+
+    
+        
+}
+
+
 /*
 Delete the file with its filename
 o	
@@ -253,133 +284,10 @@ int delete_file(const char *filename) {
 
 
 /* assume file is already created before writing
-*** C string = has '\0' at the end each bl
-Write to the File (Write data into allocated disk blocks.)
-o	Calculate needed blocks
-o	Find free blocks using the bitmap
-o	Allocate those free blocks and write the data to each block
-        #to remember, BLOCK_SIZE = 64 bytes 
-        - first create a chunk of data (63 bytes in size)
-            create a buffer_chunk[BLOCK_SIZE]
-            use strcpy(buffer_chunk, data + offset, bytes to copy)
--   update the file metadata
--   return
-        -2 (not enough free blocks)
-        -3 (file doesn't exist)
-        0 success
+
 
 */
 int write_file(const char *filename, const char *data) {
-
-     //to update the file meta data
-    int file_index = find_file_index(filename);
-
-    //file not exist 
-    if (file_index == -1){
-        return -3;
-    }
-
-    //see if the file will fit 
-    //if there is content in the file (these blocks will be freed) count them as free 
-    int num_blocks_will_be_freed = num_allocated_blocks(filename);
-    if(num_blocks_will_be_freed < 0){
-        return -2; //file does not exist or invalid index 
-    }
-
-    // Calculate needed blocks 
-    int data_per_block = BLOCK_SIZE - 1; //the terminating '\0' at the end of each chunk
-
-    int file_size = strlen(data); //get the file size - assuming only text file
-    int needed_blocks = (file_size + data_per_block - 1) / data_per_block;  //ceiling division e.g. 100 bytes / 63 bytes = 1 (we need 2)
-
-    //make sure enough blocks are available 
-    int num_free_blocks = get_free_block_count();
-    if (needed_blocks > num_free_blocks + num_blocks_will_be_freed){ //else return -2 
-        return -2; 
-    }
-
-    //if updating the file with new content (older file blocks exist --> free them)
-    if (files[file_index].first_block_index != -1) {
-        if(free_file_blocks(files[file_index].first_block_index) != 0){
-            return -2; 
-        }
-    }
-
-    //update the metadata (old file's data are gone/freed)
-    files[file_index].first_block_index = -1; 
-    files[file_index].file_size = 0; 
-
-    //allocate block and write at the block 
-    //get hold of the first block index to set the file's metadata first_index_block
-    //get hold of the previous block index to connect with the block's next 
-    int first_block_index = -1; 
-    int previous_block_index = -1; 
-
-    int offset = 0; 
-    while (offset < file_size){ //will copy block by block 
-
-        //allocate a block --> fail if full 
-        int allocated_block_index = allocate_block();
-        if (allocated_block_index == -1){ //return -1 if full 
-
-            //*** if can't allocate a block--> clean up or rollback */
-            if(first_block_index != -1)
-                free_file_blocks(first_block_index);
-            return -2; //no free blocks
-        }
-        
-        // get the size of the current block 
-        int remaining_size = file_size - offset; 
-        int current_chunk_size; 
-
-        if (remaining_size < data_per_block){ //last block (partial block size)
-            current_chunk_size = remaining_size; 
-        }
-        else { // 1 full block size
-            current_chunk_size = data_per_block; 
-        }
-
-        // create a buffer for a chunk 
-        char buffer_chunk[BLOCK_SIZE];
-
-        //copy "currenet_chunk_size" bytes into buffer_chunk 
-        strncpy(buffer_chunk, data + offset, current_chunk_size); //syntax = strncpy(destination, source, bytes to copy);
-
-        //add the terminating '\0' at the end of each chunk
-        buffer_chunk[current_chunk_size] = '\0';
-
-        //if there is a previous block index, connect with it (set the previous block's next -> to current allocated block index )
-        if (previous_block_index != -1){
-           if (set_next_block(previous_block_index, allocated_block_index) != 0){
-                
-                //*** if can't set the chain--> clean up or rollback */
-                free_block(allocated_block_index); //this newly allocated block is not linked yet
-                if(first_block_index != -1)
-                    free_file_blocks(first_block_index);
-                return -2; //invalid index or block is not allocated yet
-            }
-        }
-        //update the previous block index 
-        previous_block_index = allocated_block_index; 
-
-        //set the first_block index if not set it yet (this is the first block)
-        if (first_block_index == -1){
-            first_block_index = allocated_block_index;
-        }
-
-        //only write to the block (if no error occurs on the way)
-        if (write_block(allocated_block_index, buffer_chunk) == -1){
-
-            //*** if can't write --> clean up or rollback */
-            free_file_blocks(first_block_index);
-            return -2; //invalid index or block is not allocated yet
-        }
-        offset += current_chunk_size;
-    }
-
-    //update the metadata
-    files[file_index].file_size = file_size;
-    files[file_index].first_block_index = first_block_index;
 
     return 0;    
 }
