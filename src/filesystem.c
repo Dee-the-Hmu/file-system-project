@@ -7,12 +7,18 @@ handles CRUD
 #include <string.h> //for strcpy 
 #include <stdio.h> 
 
+enum access_mode {
+    MODE_INPUT = 'I', //program read 
+    MODE_OUTPUT = 'O', //program write 
+    MODE_UPDATE = 'U', //program both read and write
+};
+
 // maintain the information for a Single OPEN file
 struct open_file_state {
     bool is_open;
     int directory_sector_number;
     int directory_entry_index;
-    char access_mode; //I = (input from the program to the file) for reading, O = for writing, U = for both
+    enum access_mode access_mode;
     int current_position;
 };
 
@@ -44,24 +50,9 @@ void init_filesystem(void){
 
 /*
 Create a subdirectory = CREATE D name command 
-*** Assume the user input "name" is already validated ***
 - check if the name already exists or not in the cur directory
-- case a: check if the cur directory has extended multiple sectors
-    - if so, scan all the directories' dir[25] for a 'F' spot 
+- case a and b inside the helper (find_or_extend_directory_entry(&entry_sector, &entry_index)
 
-- case b: check if the cur directory has "free > 0" (unused entries in this sector number)
-    - scan the entire dir[25] and look for type = "F"
-        -dir_entry_index = ..
-        - new_subdirectory_number = remove_free_sector (for a new subdirectory sector)
-        - call init_directory(new_subdirectory_number) (check for erorrs)
-        - update the parent directory
-            - at sector[cur_directory].directory.dir[dir_entry_index]
-                - type = 'D'
-                - strcpy the name 
-                - link = new_subdirectory_number
-                - size = 0
-            - update parent free block
-                - sector[cur_directory].directory.free--; 
 - case c: if free = 0, extend (extends the directory)
         - extension_sector = remove_free_sector (to extend the current directory)
         - call init_directory(extension_sector)
@@ -89,112 +80,74 @@ int create_directory(const char *name){
     if (dir_name_already_exists(name))
         return -1; 
     
-    int cur_dir = current_directory;
+    int entry_sector; 
+    int entry_index;
 
-    //for clean up
-    bool extended = false; 
-    int previous_frwd = 0; 
-    int extension_sector_number = -1; 
-    int extension_parent_sector = -1; 
-
-    int subdir_entry_sector = -1; 
-    int subdir_entry_index = -1; 
-
-    // case a: if the current directory has extended multiple sectors,
-    // traverse to the sectors (scan dir[25] and an 'F' dir[])
-    while (true){
-        // stops when we find a free entry 
-        for(int i = 0; i < 25; i++){
-            if(sector[cur_dir].directory.dir[i].type == 'F'){
-                subdir_entry_sector = cur_dir; 
-                subdir_entry_index = i; 
-                break; 
-            }
-        }
-        if (subdir_entry_index != -1){
-            break; 
-        }
-
-        int next_dir = sector[cur_dir].directory.frwd; 
-
-        // end of the current directory sector 
-        if (next_dir == 0 || next_dir == -1){
-            break; 
-        }
-
-        cur_dir = next_dir; 
-    }
-
-    // case b: current directory don't have any free directory entry (must extend the directory)
-    if (subdir_entry_index == -1){
-        extension_sector_number = remove_free_sector(); 
-
-        // clean up if error 
-        if (extension_sector_number == -1){ // if remove_free_sector() fails 
-            return -1; 
-        }
-        if (init_directory(extension_sector_number) != 0){ // if init_directory fails
-            insert_free_sector(extension_sector_number);
-            return -1;
-        }
-        // for clean up
-        previous_frwd = sector[cur_dir].directory.frwd;
-
-        // link the extended sector directory to the current directory
-        sector[cur_dir].directory.frwd = extension_sector_number; 
-        sector[extension_sector_number].directory.back = cur_dir; 
-
-        // update the cur_dir 
-        extension_parent_sector = cur_dir; 
-        cur_dir = extension_sector_number;
-
-        extended = true; 
-
-        //update if extends (this is where we will create a subdirectory)
-        subdir_entry_sector = extension_sector_number;
-        subdir_entry_index = 0; 
-    }
-
-    // all cases (extended or not)
     // get a free sector number of the subdirectory
     int subdirectory_sector_number = remove_free_sector();
 
-    //clean up if error
+    // clean up if error
     if (subdirectory_sector_number == -1){
-        if(extended){
-            sector[extension_parent_sector].directory.frwd = previous_frwd;
-            insert_free_sector(extension_sector_number);
-        }
         return -1; 
     }
+    // allocate and init the new subdirectory
     if( init_directory(subdirectory_sector_number) != 0){
-        if (extended) {
-            sector[extension_parent_sector].directory.frwd = previous_frwd;
-            insert_free_sector(extension_sector_number);
-        }
+        insert_free_sector(subdirectory_sector_number);
+        return -1; 
+    }
+
+    // find a 'F' directory entry index (extend the current directory if needed)
+    if (find_or_extend_directory_entry(&entry_sector, &entry_index) != 0){
         insert_free_sector(subdirectory_sector_number);
         return -1; 
     }
 
     // update the parent directory
-    sector[subdir_entry_sector].directory.dir[subdir_entry_index].type = 'D';
-    strcpy(sector[subdir_entry_sector].directory.dir[subdir_entry_index].name, name); 
-    sector[subdir_entry_sector].directory.dir[subdir_entry_index].link = subdirectory_sector_number; 
-    sector[subdir_entry_sector].directory.dir[subdir_entry_index].size = 0; 
+    sector[entry_sector].directory.dir[entry_index].type = 'D';
+    strcpy(sector[entry_sector].directory.dir[entry_index].name, name); 
+    sector[entry_sector].directory.dir[entry_index].link = subdirectory_sector_number; 
+    sector[entry_sector].directory.dir[entry_index].size = 0; 
 
     // update the parent directory's free count
-    sector[subdir_entry_sector].directory.free--;
+    sector[entry_sector].directory.free--;
 
     return 0; 
 }
 
+
 /*
 Create File 
+- validate the name 
+- call find_or_extend_directory_entry and get the entry sector number and the entry index for the new file to go in
+- link / update the parent directory 
+- update the parent's free count
 
+- return -1 failure
+        0 success
 */
-int create_file(const char *filename){
- 
-    return -1; //no available space
+int create_file(const char *name){
+    if (name == NULL || name[0] == '\0' || strlen(name) > 8)
+        return -1; 
+    if (dir_name_already_exists(name))
+        return -1; 
+
+    int entry_sector;
+    int entry_index;
+
+    if (find_or_extend_directory_entry(&entry_sector, &entry_index) != 0){
+        return -1; 
+    }
+
+    // update the parent directory
+    sector[entry_sector].directory.dir[entry_index].type = 'U'; // regular file
+    strcpy(sector[entry_sector].directory.dir[entry_index].name, name); 
+    sector[entry_sector].directory.dir[entry_index].link = 0; // no data sector yet until WRITE 
+    sector[entry_sector].directory.dir[entry_index].size = 0; 
+
+    // update the parent directory's free count
+    sector[entry_sector].directory.free--;
+
+    return 0; //success
 }
 
 
@@ -559,4 +512,93 @@ static bool dir_name_already_exists(const char *name){
     } while (extends);
 
    return false; 
+}
+
+
+// helper find a directory entry index (extend if needed)
+/*
+- case a: check if the cur directory has extended multiple sectors
+    - if so, scan all the directories' dir[25] for a 'F' spot 
+
+- case b: check if the cur directory has "free > 0" (unused entries in this sector number)
+    - scan the entire dir[25] and look for type = "F"
+        -dir_entry_index = ..
+        - new_subdirectory_number = remove_free_sector (for a new subdirectory sector)
+        - call init_directory(new_subdirectory_number) (check for erorrs)
+        - update the parent directory
+            - at sector[cur_directory].directory.dir[dir_entry_index]
+                - type = 'D'
+                - strcpy the name 
+                - link = new_subdirectory_number
+                - size = 0
+            - update parent free block
+                - sector[cur_directory].directory.free--; 
+*/
+static int find_or_extend_directory_entry(int *entry_sector, int *entry_index){
+    //ptr validation
+    if (entry_sector == NULL || entry_index == NULL){
+        return -1; 
+    }
+    int cur_dir = current_directory;
+
+    //for clean up
+    int extension_sector_number = -1; 
+
+    int subdir_entry_sector = -1; 
+    int subdir_entry_index = -1; 
+
+    // case a: if the current directory has extended multiple sectors,
+    // traverse to the sectors (scan dir[25] and an 'F' dir[])
+    while (true){
+        // stops when we find a free entry 
+        for(int i = 0; i < 25; i++){
+            if(sector[cur_dir].directory.dir[i].type == 'F'){
+                subdir_entry_sector = cur_dir; 
+                subdir_entry_index = i; 
+                break; 
+            }
+        }
+        if (subdir_entry_index != -1){
+            break; 
+        }
+
+        int next_dir = sector[cur_dir].directory.frwd; 
+
+        // end of the current directory sector 
+        if (next_dir == 0 || next_dir == -1){
+            break; 
+        }
+
+        cur_dir = next_dir; 
+    }
+
+    // case b: current directory don't have any free directory entry (must extend the directory)
+    if (subdir_entry_index == -1){
+        extension_sector_number = remove_free_sector(); 
+
+        // clean up if error 
+        if (extension_sector_number == -1){ // if remove_free_sector() fails 
+            return -1; 
+        }
+        if (init_directory(extension_sector_number) != 0){ // if init_directory fails
+            insert_free_sector(extension_sector_number);
+            return -1;
+        }
+
+        // link the extended sector directory to the current directory
+        sector[cur_dir].directory.frwd = extension_sector_number; 
+        sector[extension_sector_number].directory.back = cur_dir; 
+
+        // update the cur_dir 
+        cur_dir = extension_sector_number;
+
+        //update if extends (this is where we will create a subdirectory)
+        subdir_entry_sector = extension_sector_number;
+        subdir_entry_index = 0; 
+    }
+
+    *entry_sector = subdir_entry_sector;
+    *entry_index = subdir_entry_index;
+
+    return 0; 
 }
