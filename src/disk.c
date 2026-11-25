@@ -1,40 +1,52 @@
 #include "disk.h"
 
-#include <string.h> //for strcpy
+#include <string.h> //for memcpy
 #include <stdbool.h> //to return boolean
 #include <stdio.h> //for printf 
 #include <stdlib.h> // for malloc() and free()
 
-/* old code (kept to observe the idea behind the first project version)
-a block = a struct instance 
+/*
+a sector = a struct instance (either a subdirectory or data)
 
 will hold 
-- disk = an array of 100 Blocks (all Block init to empty data and empty next block)
-- Bitmap = an array of int (all init to 0)
+- union block sector = an array of 100 sectors (0 = root directory)
+- nodeType *free_list_heaad = a ptr to the head of the free-sector linked list
 */ 
-static Block disk[NUM_BLOCKS]; // static = private to disk.c file
-static int bitmap[NUM_BLOCKS];
-
 union block sector[NUM_SECTORS];
 struct nodeType *free_list_head = NULL;
 
-static bool is_valid_block_index(int block_index); //DELETE
-
 static bool is_valid_sector_index(int sector_number);
 static void clean_up_linked_list(struct nodeType *node);
-static int init_directory(int sector_number);
+static bool sector_already_in_free_list(int sector_number);
+
 
 /* 
 verify the system's 
 int, directory entry, directory sector, filedata sector, union sizes 
 with sizeof 
 */
-void verify_sizes(void){
-    printf("\nsize of int = %zu\n", sizeof(int));
-    printf("size of directory sector = %zu\n", sizeof(sector[0].directory));
-    printf("size of directory entry = %zu\n", sizeof(sector[0].directory.dir[0]));
-    printf("size of file data sector  = %zu\n", sizeof(sector[0].data));
-    printf("sizeof (union block) = %zu\n", sizeof(union block));
+int verify_sizes(void){
+    size_t int_size = sizeof(int);
+    size_t directory_size = sizeof(sector[0].directory);
+    size_t entry_size = sizeof(sector[0].directory.dir[0]);
+    size_t data_size = sizeof(sector[0].data);
+    size_t union_size = sizeof(union block);
+
+    printf("size of int = %zu\n", int_size);
+    printf("size of directory sector = %zu\n", directory_size);
+    printf("size of directory entry = %zu\n", entry_size);
+    printf("size of file-data sector = %zu\n", data_size);
+    printf("size of union block = %zu\n", union_size);
+
+    if (int_size != 4 ||
+        directory_size != 512 ||
+        entry_size != 20 ||
+        data_size != 512 ||
+        union_size != 512) {
+        printf("Incorrect structure sizes.\n");
+        return -1;
+    }
+    return 0;
 }
 
 
@@ -110,9 +122,11 @@ returns
    else 0 (success)
 */
 int insert_free_sector(int sector_number){
-    if ((sector_number > 99) || (sector_number < 1)){
+    if ((sector_number < 1) || (sector_number > NUM_SECTORS - 1))
         return -1; 
-    }
+    if (sector_already_in_free_list(sector_number))
+        return -1; 
+
     struct nodeType *new_node = malloc(sizeof(struct nodeType)); 
 
     // malloc error
@@ -133,194 +147,25 @@ init
 - build the free sector linked list for index 1-99
 */
 int init_disk(void) {
-    
     // init sector 0 as the root directory
     if (init_directory(0) != 0){
         return -1; 
     }
-    sector[0].directory.frwd = -1; //project requires root's frwd to be -1
+    sector[0].directory.frwd = -1; //project requires root's frwd to be -1 where other subdirectories's frwd starts with 0
 
     if (buildList() != 0){
         return -1; 
     }
 
     return 0; 
-
-    /* old code (kept to observe the idea behind the first project version)
-    for (int i = 0; i < NUM_BLOCKS; i++){
-        disk[i].data[0] = '\0'; //empty string
-        disk[i].next = -1; // no next block  
-
-        bitmap[i] = 0;  // free 
-    }
-    */ 
 }
 
 
-/*
-allocate 1 block 
-- search for Bitmap for an elem that is 0 (free block)
-    Linear Search for now 
-    possible improvement for Search algorithm 
-- change it to 1 (allocated)
-- return the index of that block
-- if full, return -1
+/* initialize directory 
+init its back, frwd, free
+init its 25 directory entries dir[25]
 */
-int allocate_block(void){
-
-    //Linear Search for the free block 
-    for (int i = 0; i < NUM_BLOCKS; i++){
-        if (bitmap[i] == 0){ //found the free block
-            bitmap[i] = 1;
-            return i; 
-        }
-    }
-    return -1; //no free blocks
-}
-
-
-/*
-free 1 block with index 
-- check if the index is valid (if not valid -> return -1)
-- if the block is already free, return -2 (already free)
-- else, 
-    free the block 
-        bitmap[block_index] = 0 
-        reset the block's data and next
-    return 0 (success)
-*/
-
-int free_block(int block_index){
-    if (!is_valid_block_index(block_index))
-        return -1; 
-    if(bitmap[block_index] == 0)
-        return -2; //already free
-    
-    bitmap[block_index] = 0; 
-    disk[block_index].data[0] = '\0';
-    disk[block_index].next = -1; 
-
-    return 0; 
-}
-
-
-/* setter and getter for block's data 
-Write to a Block 
-***ASSUME the data is already chunked to fit into block size***
-
-- return -1 (not successful or invalid index)
-- write with strcpy
-- return 0 (success)
-*/
-int write_block(int block_index, const char *data){
-
-    //invalid index or block is not allocated yet (free)
-    if (!is_valid_block_index(block_index) || bitmap[block_index] == 0){
-        return -1; 
-    }
-    strcpy(disk[block_index].data, data);
-    return 0; 
-}
-
-/*
-Read from a Block 
-- return -1 (invalid index or the block is free)
-- read with strcpy 
-- return 0 (success). 
-*/
-int read_block(int block_index, char* buffer){
-
-    //invalid index or block is free (no data in it)
-    if (!is_valid_block_index(block_index) || bitmap[block_index] == 0){
-        return -1; 
-    }
-    strcpy(buffer, disk[block_index].data); 
-    return 0; 
-}
-
-//setter and getter for next 
-/*
-setter 
-- reject if the current block index is not valid or current block is not allocated
-- if next_block == -1 (end of the current file/blocks chain) return 0
-- 
-*/
-int set_next_block(int block_index, int next_index){
-    //invalid index or current block is not allocated yet (free)
-    if(!is_valid_block_index(block_index) || bitmap[block_index] == 0)
-        return -1; 
-
-    //end of the file for the current file/data
-    if (next_index == -1){ 
-        disk[block_index].next = -1; 
-        return 0; 
-    }
-
-    //else, next must exist anad be allocated
-    //invalid next index or next block is not allocated yet (free)
-    if(!is_valid_block_index(next_index) || bitmap[next_index] == 0)
-        return -1;
-
-    disk[block_index].next = next_index;
-    return 0; 
-}
-
-/*
-Get the Index of Next Block 
-- return -2 for error 
-- else return the index of next block (can be -1 = end of the file)
-*/
-int get_next_block(int block_index){
-    //invalid index or current block is not allocated yet (free)
-    if(!is_valid_block_index(block_index) || bitmap[block_index] == 0)
-        return -2; 
-        
-    return disk[block_index].next;
-}
-
-/*
-filesystem when trying to write will check if there are ENOUGH free blocks
-*/
-int get_free_block_count(void){
-    int blocks = 0; 
-    for (int i = 0; i < NUM_BLOCKS; i++){
-        if (bitmap[i] == 0){
-            blocks++;
-        }
-    }
-    return blocks;
-}
-
-
-/* 
-helper - check if the block index is valid
-*/
-static bool is_valid_block_index(int block_index) {
-    if (block_index < 0 || block_index >= NUM_BLOCKS){
-        return false; 
-    }
-    return true; 
-}
-
-static bool is_valid_sector_index(int sector_number) {
-    if (sector_number < 1 || sector_number > NUM_SECTORS - 1){
-        return false; 
-    }
-    return true; 
-}
-
-//helper - clean up the linked list if an error happens
-static void clean_up_linked_list(struct nodeType *cur_node){
-    
-    while (cur_node != NULL){
-        struct nodeType *temp = cur_node->link; 
-        free(cur_node);
-        cur_node = temp; 
-    }
-}
-
-// helper - initialize directory 
-static int init_directory(int sector_number){
+int init_directory(int sector_number){
     if (!is_valid_sector_index(sector_number)){
         return -1; 
     }
@@ -335,6 +180,85 @@ static int init_directory(int sector_number){
         sector[sector_number].directory.dir[i].link = 0; 
         sector[sector_number].directory.dir[i].size = 0; 
     }
-
     return 0; 
+}
+
+
+/* 
+Write to a sector[sector_number].data.userdata
+***ASSUME the data is already chunked to fit into block size***
+
+- return -1 (invalid sector number || bytes size > allowed 504)
+- write with memcpy
+- return 0 (success)
+*/
+int write_userdata_to_sector(int sector_number, const char *data, int bytes_to_copy){
+    if (!is_valid_sector_index(sector_number) || bytes_to_copy > 504 ||
+        bytes_to_copy < 0 ||
+        data == NULL){
+        return -1; 
+    }
+
+    memcpy(sector[sector_number].data.userdata, data, bytes_to_copy); //syntax = memcpy(destination, source, number_of_bytes)
+    return 0; 
+}
+
+
+/*
+Read from a sector 
+*** with memcpy() --> buffer must be allocated (CANNOT BE NULL) in the func that call this ***
+*** caller must ensure that the sector_number is that of a file-data sector (not that of a directory) ***
+
+- return -1 (invalid)
+- read with memcpy
+- return 0 (success). 
+*/
+int read_userdata_from_sector(int sector_number, char* buffer, int bytes_to_copy){
+
+    if (!is_valid_sector_index(sector_number) || bytes_to_copy > 504 ||
+        bytes_to_copy < 0 ||
+        buffer == NULL){
+        return -1; 
+    }
+
+    memcpy(buffer, sector[sector_number].data.userdata, bytes_to_copy); 
+    return 0; 
+}
+
+
+/* 
+helper - check if the sector index / sector_number is valid
+*/
+static bool is_valid_sector_index(int sector_number) {
+    if (sector_number < 0 || sector_number > NUM_SECTORS - 1){
+        return false; 
+    }
+    return true; 
+}
+
+
+//helper - clean up the linked list if an error happens
+static void clean_up_linked_list(struct nodeType *cur_node){
+    while (cur_node != NULL){
+        struct nodeType *temp = cur_node->link; 
+        free(cur_node);
+        cur_node = temp; 
+    }
+}
+
+
+// helper - loop thru the linked list and see if the sector_number is already in the free_list
+static bool sector_already_in_free_list(int sector_number){
+    if (free_list_head == NULL){
+        return false;
+    }
+
+    struct nodeType *cur = free_list_head;
+    while(cur != NULL){
+        if (cur->info == sector_number){
+            return true;
+        }
+        cur = cur->link;
+    }
+    return false;
 }
