@@ -7,12 +7,6 @@ handles CRUD
 #include <string.h> //for strcpy 
 #include <stdio.h> 
 
-enum access_mode {
-    MODE_INPUT = 'I', //program read 
-    MODE_OUTPUT = 'O', //program write 
-    MODE_UPDATE = 'U', //program both read and write
-};
-
 // maintain the information for a Single OPEN file
 struct open_file_state {
     bool is_open;
@@ -152,39 +146,108 @@ int create_file(const char *name){
 
 
 /*
-Delete the file with its filename
-o	Find the file’s metadata 
-o	Find all blocks allocated to that file (go from first block)
-o	Mark those free in Bitmap 
-o	Remove the file’s metadata -- just make in_use = false (can be overwritten in the future)
+open file 
+    - if a file is already open, return -1 (can't open more than 1 file)
+    - validate the file name 
+    - validate the access mode
+    - searches for the file with name
+    - update the open_file_state
+*/
+int open_file(const char *name, enum access_mode access_mode){
+    // validate
+    if(open_file_state.is_open)
+        return -1; 
+    if (name == NULL || name[0] == '\0' || strlen(name) > 8)
+        return -1;  
+    if (access_mode != MODE_INPUT &&
+        access_mode != MODE_OUTPUT &&
+        access_mode != MODE_UPDATE){
+            return -1; 
+        }
+    
+    // searches for the file
+    int sector_number = -1; //directory sector number 
+    int entry_index = -1; //file's index
 
+    int cur_dir = current_directory;
+
+    while(true){
+        // searches for the file in the current directory's dir[25] entries
+        for(int i = 0; i < 25; i++){
+            //U = a regular file
+            if (sector[cur_dir].directory.dir[i].type == 'U' && 
+                strcmp(sector[cur_dir].directory.dir[i].name, name) == 0){ 
+                sector_number = cur_dir;
+                entry_index = i; 
+                break; 
+            }
+        }
+        if (entry_index != -1){
+            break; 
+        }
+        // if the cur_directory extends to another sector, search there as well 
+        int next = sector[cur_dir].directory.frwd;
+        if (next == 0 || next == -1){
+            break;
+        }
+        cur_dir = next; 
+    }
+
+    //if did not find the file, error
+    if (entry_index == -1){
+        return -1; 
+    }
+
+    // update the open_file_state
+    open_file_state.is_open = true; 
+    open_file_state.directory_sector_number = sector_number;
+    open_file_state.directory_entry_index = entry_index; 
+    open_file_state.access_mode = access_mode; 
+
+    //O = program write to the file --> current_position = the end of the file
+    if (access_mode == MODE_OUTPUT){ 
+        open_file_state.current_position = sector[sector_number].directory.dir[entry_index].size;
+    }
+    else{ // I = program read from the file, U = update starts at position 0
+        open_file_state.current_position = 0; 
+    }
+    
+    return 0; 
+}
+
+
+/*
+Close file
+- check if a file is open
+- close (reset the open_file_state)
+
+return -1 (no opened file)
+    0 success
+*/
+int close_file(void){
+    if (!open_file_state.is_open)
+        return -1; 
+    
+    // close / reset 
+    open_file_state.is_open = false;
+    open_file_state.directory_sector_number = -1;
+    open_file_state.directory_entry_index = -1;
+    open_file_state.access_mode = '\0';
+    open_file_state.current_position = 0;
+
+    return 0;
+}
+
+
+/*
+Delete the file with its filename
+o	
 - return -1 file not exist
 - return -2 error deleting (corrupted/invalid block chain)
 - return 0 success 
 */
 int delete_file(const char *filename) {
-    //find the filemetadata
-    int file_index = find_file_index(filename);
-    int first_block_index;
-
-    //file not exist 
-    if (file_index == -1){
-        return -1;
-    }
-
-    first_block_index = files[file_index].first_block_index;
-
-    //free all the blocks and mark them free in Bitmap
-    if (free_file_blocks(first_block_index) != 0){
-        return -2;
-    }
-
-    //Remove the file's metadata 
-    files[file_index].in_use = false; 
-    files[file_index].name[0] = '\0';
-    files[file_index].file_size = 0; 
-    files[file_index].first_block_index = -1;
-    
+   
     return 0;
 }
 

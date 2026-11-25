@@ -13,26 +13,20 @@ will keep an array of file-metadata
 #include <stdbool.h>
 #include "disk.h"
 
-#define MAX_FILENAME 32 //31 characters with terminator '\0'
-#define MAX_FILES 100 //for metadata array 
-#define MAX_FILE_SIZE (NUM_BLOCKS * (BLOCK_SIZE - 1))
-
-
-
-typedef struct {
-    char name[MAX_FILENAME]; 
-    int file_size; 
-    int first_block_index; 
-    bool in_use; 
-} FileMetadata;
+enum access_mode {
+    MODE_INPUT = 'I', //program read 
+    MODE_OUTPUT = 'O', //program write 
+    MODE_UPDATE = 'U', //program both read and write
+};
 
 
 void init_filesystem(void);
 
 int create_directory(const char *name); 
+int create_file(const char *name);
 
-int create_file(const char *filename);
-int delete_file(const char *filename);
+int open_file(const char *name, enum access_mode access_mode); 
+int close_file(void);
 
 int write_file(const char *filename, const char *data);
 int read_file(const char *filename, char *buffer); 
