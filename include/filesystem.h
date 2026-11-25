@@ -17,6 +17,8 @@ will keep an array of file-metadata
 #define MAX_FILES 100 //for metadata array 
 #define MAX_FILE_SIZE (NUM_BLOCKS * (BLOCK_SIZE - 1))
 
+
+
 typedef struct {
     char name[MAX_FILENAME]; 
     int file_size; 
@@ -24,7 +26,11 @@ typedef struct {
     bool in_use; 
 } FileMetadata;
 
+
 void init_filesystem(void);
+
+int create_directory(const char *name); 
+
 int create_file(const char *filename);
 int delete_file(const char *filename);
 

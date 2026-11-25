@@ -21,7 +21,7 @@ union block {
 		struct { 
 			char type; 
 			char name[9]; 
-			int link;
+			int link; // Each file’s directory entry stores the first data sector.
 			short size; 
 		} dir[25]; //array of 25 directory entries 
 	} directory;

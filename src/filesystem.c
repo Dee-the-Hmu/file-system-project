@@ -7,64 +7,193 @@ handles CRUD
 #include <string.h> //for strcpy 
 #include <stdio.h> 
 
-static FileMetadata files[MAX_FILES]; //array of file metadata
-static int find_file_index(const char *filename);
-static int free_file_blocks(int first_block_index);
-static int num_allocated_blocks(const char *filename);
+// maintain the information for a Single OPEN file
+struct open_file_state {
+    bool is_open;
+    int directory_sector_number;
+    int directory_entry_index;
+    char access_mode; //I = (input from the program to the file) for reading, O = for writing, U = for both
+    int current_position;
+};
+
+
+static bool dir_name_already_exists(const char *name); 
+
+static int current_directory = 0; // set to the root
+
+//creates one open-file state variable and initializes every field
+static struct open_file_state open_file_state = {
+    .is_open = false,
+    .directory_sector_number = -1,
+    .directory_entry_index = -1,
+    .access_mode = '\0',
+    .current_position = 0
+};
 
 
 /*
 init
-- an array of FileMetadata
-- each elem initialized
+- call init disk (which init the root directory, builds the free-sector linked list)
+- set current_directory
 */
 void init_filesystem(void){
-    //init disk 
     init_disk(); 
-
-    for (int i = 0; i < MAX_FILES; i++) {
-        files[i].name[0] = '\0';
-        files[i].file_size = 0; 
-        files[i].first_block_index = -1; 
-        files[i].in_use = false;
-    }
+    current_directory = 0; 
 }
 
 
 /*
-Create File 
-- **Filenames must be UNIQUE (check with 1 loop whether the same filename exist)
-- Linear search for an available (in_use is false) place in the FileMetadata Array 
-    - create the metadata
-    - set its filename / all other metadata fields
-    - return 0 (success)
-- return 
-    -2 filename already exist
-    -1 (no available space)
-    0 success
-- ADDON: can handle the differrent errors with different error codes
+Create a subdirectory = CREATE D name command 
+*** Assume the user input "name" is already validated ***
+- check if the name already exists or not in the cur directory
+- case a: check if the cur directory has extended multiple sectors
+    - if so, scan all the directories' dir[25] for a 'F' spot 
+
+- case b: check if the cur directory has "free > 0" (unused entries in this sector number)
+    - scan the entire dir[25] and look for type = "F"
+        -dir_entry_index = ..
+        - new_subdirectory_number = remove_free_sector (for a new subdirectory sector)
+        - call init_directory(new_subdirectory_number) (check for erorrs)
+        - update the parent directory
+            - at sector[cur_directory].directory.dir[dir_entry_index]
+                - type = 'D'
+                - strcpy the name 
+                - link = new_subdirectory_number
+                - size = 0
+            - update parent free block
+                - sector[cur_directory].directory.free--; 
+- case c: if free = 0, extend (extends the directory)
+        - extension_sector = remove_free_sector (to extend the current directory)
+        - call init_directory(extension_sector)
+        - link the extended sector directory to the current directory
+            - sector[cur_directory].directory.frwd = extension sector
+            - sector[extension_sector].directory.back = cur_directory; 
+        
+        - new_subdirectory_number = remove_free_sector 
+        - call init_directory(new_subdirectory_number) (check for erorrs)
+        - update the extension sector directory
+            -at sector[extension_sector].directory.dir[dir_entry_index]
+                - type = 'D'
+                - strcpy the name 
+                - link = new_subdirectory_number
+                - size = 0
+            - update the extension sector free block 
+                - sector[extension_sector].directory.free--; 
+
+- return -1 failure
+        0 success
 */
-int create_file(const char *filename){
-    //filename too long (MAX_FILENAME = 32 which is at most 31 characters + '\0)
-    if (strlen(filename) >= MAX_FILENAME){ 
+int create_directory(const char *name){
+    if (name == NULL || name[0] == '\0' || strlen(name) > 8)
+        return -1; 
+    if (dir_name_already_exists(name))
+        return -1; 
+    
+    int cur_dir = current_directory;
+
+    //for clean up
+    bool extended = false; 
+    int previous_frwd = 0; 
+    int extension_sector_number = -1; 
+    int extension_parent_sector = -1; 
+
+    int subdir_entry_sector = -1; 
+    int subdir_entry_index = -1; 
+
+    // case a: if the current directory has extended multiple sectors,
+    // traverse to the sectors (scan dir[25] and an 'F' dir[])
+    while (true){
+        // stops when we find a free entry 
+        for(int i = 0; i < 25; i++){
+            if(sector[cur_dir].directory.dir[i].type == 'F'){
+                subdir_entry_sector = cur_dir; 
+                subdir_entry_index = i; 
+                break; 
+            }
+        }
+        if (subdir_entry_index != -1){
+            break; 
+        }
+
+        int next_dir = sector[cur_dir].directory.frwd; 
+
+        // end of the current directory sector 
+        if (next_dir == 0 || next_dir == -1){
+            break; 
+        }
+
+        cur_dir = next_dir; 
+    }
+
+    // case b: current directory don't have any free directory entry (must extend the directory)
+    if (subdir_entry_index == -1){
+        extension_sector_number = remove_free_sector(); 
+
+        // clean up if error 
+        if (extension_sector_number == -1){ // if remove_free_sector() fails 
+            return -1; 
+        }
+        if (init_directory(extension_sector_number) != 0){ // if init_directory fails
+            insert_free_sector(extension_sector_number);
+            return -1;
+        }
+        // for clean up
+        previous_frwd = sector[cur_dir].directory.frwd;
+
+        // link the extended sector directory to the current directory
+        sector[cur_dir].directory.frwd = extension_sector_number; 
+        sector[extension_sector_number].directory.back = cur_dir; 
+
+        // update the cur_dir 
+        extension_parent_sector = cur_dir; 
+        cur_dir = extension_sector_number;
+
+        extended = true; 
+
+        //update if extends (this is where we will create a subdirectory)
+        subdir_entry_sector = extension_sector_number;
+        subdir_entry_index = 0; 
+    }
+
+    // all cases (extended or not)
+    // get a free sector number of the subdirectory
+    int subdirectory_sector_number = remove_free_sector();
+
+    //clean up if error
+    if (subdirectory_sector_number == -1){
+        if(extended){
+            sector[extension_parent_sector].directory.frwd = previous_frwd;
+            insert_free_sector(extension_sector_number);
+        }
         return -1; 
     }
-    //search if filename already exist 
-    for (int i = 0; i < MAX_FILES; i++){
-        if (files[i].in_use && strcmp(files[i].name, filename) == 0) {
-            return -2;
+    if( init_directory(subdirectory_sector_number) != 0){
+        if (extended) {
+            sector[extension_parent_sector].directory.frwd = previous_frwd;
+            insert_free_sector(extension_sector_number);
         }
+        insert_free_sector(subdirectory_sector_number);
+        return -1; 
     }
-    //otherwise, create file (add its metadata at available space)
-    for (int i = 0; i < MAX_FILES; i++) {
-        if(!files[i].in_use) {
-            strcpy(files[i].name, filename);
-            files[i].file_size = 0; 
-            files[i].first_block_index = -1; 
-            files[i].in_use = true;
-            return 0; 
-        }
-    }
+
+    // update the parent directory
+    sector[subdir_entry_sector].directory.dir[subdir_entry_index].type = 'D';
+    strcpy(sector[subdir_entry_sector].directory.dir[subdir_entry_index].name, name); 
+    sector[subdir_entry_sector].directory.dir[subdir_entry_index].link = subdirectory_sector_number; 
+    sector[subdir_entry_sector].directory.dir[subdir_entry_index].size = 0; 
+
+    // update the parent directory's free count
+    sector[subdir_entry_sector].directory.free--;
+
+    return 0; 
+}
+
+/*
+Create File 
+
+*/
+int create_file(const char *filename){
+ 
     return -1; //no available space
 }
 
@@ -398,4 +527,36 @@ static int num_allocated_blocks(const char *filename){
         curr_block_index = next_block_index; 
     }
     return total; 
+}
+
+
+// helper -- check if a directory entry name already exists in dir[25] of the current directory
+// if the current directory extends, also check in that extended directory (logic: both belong to 1 directory)
+static bool dir_name_already_exists(const char *name){
+
+    bool extends;
+    int cur_dir = current_directory; 
+
+    do{
+        // does duplicate name exist in the current directory (reject if same directory or same file name exists)
+        for(int i = 0; i < 25; i++){
+            if (sector[cur_dir].directory.dir[i].type != 'F' && (strcmp(sector[cur_dir].directory.dir[i].name, name) == 0)){
+                return true; 
+            }
+        }
+
+        //check if the current directory extends
+        int next_dir = sector[cur_dir].directory.frwd; 
+        if (next_dir == 0 || next_dir == -1){
+            //no additonal sector extends the current directory
+            extends = false; 
+        }
+        else if (next_dir > 0){
+            //the directory continues in sector "next" (keep searching there for duplicate name as well)
+            extends = true; 
+            cur_dir = next_dir;
+        }
+    } while (extends);
+
+   return false; 
 }
