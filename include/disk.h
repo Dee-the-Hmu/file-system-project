@@ -13,8 +13,9 @@ Free-Space Management on Bitmap
 #define BLOCK_SIZE 64 //64 bytes per block
 
 //use prof suggested names
-#define NUM_SECTORS 100 
-#define SECTOR_SIZE 512 //bytes 
+#define NUM_SECTORS 100 //100 sectors, numbered 0–99.
+#define SECTOR_SIZE 512 //Each sector is exactly 512 bytes.
+
 
 typedef struct {
     char data[BLOCK_SIZE];
@@ -43,10 +44,23 @@ union block {
 	} data; 
 };
 
+//for the free-sector linkedlist 
+struct nodeType {
+    int info; //index of the node 
+    struct nodeType *link; //ptr to the next node
+};
+
+extern struct nodeType *free_list_head; // for a linked list of "free" sectors 
+
 extern union block sector[100]; //extern means sector exists somewhere else (each .c file uses the same sector array)
 
 //verify the system's int, directory entry, directory sector,  filedat sector, union sizes with sizeof as Prof stated
 void verify_sizes(void);
+
+// required operations buildList, Remove, Insert 
+int buildList(void);
+int remove(void);
+int insert(int sector_number);
 
 void init_disk(void); 
 int allocate_block(void); 

@@ -3,7 +3,7 @@
 #include <string.h> //for strcpy
 #include <stdbool.h> //to return boolean
 #include <stdio.h> //for printf 
-
+#include <stdlib.h> // for malloc() and free()
 /*
 a block = a struct instance 
 
@@ -15,16 +15,54 @@ static Block disk[NUM_BLOCKS]; // static = private to disk.c file
 static int bitmap[NUM_BLOCKS];
 
 union block sector[NUM_SECTORS];
+struct nodeType *free_list_head = NULL;
 
 static bool is_valid_block_index(int block_index);
+static void clean_up_linked_list(struct nodeType *node);
 
 //verify the system's int, directory entry, directory sector,  filedat sector, union sizes with sizeof as Prof stated
 void verify_sizes(void){
     printf("\nsize of int = %zu\n", sizeof(int));
     printf("size of directory sector = %zu\n", sizeof(sector[0].directory));
     printf("size of directory entry = %zu\n", sizeof(sector[0].directory.dir[0]));
-    printf("size of file data sector = %zu\n", sizeof(sector[0].data));
+    printf("size of file data sector  = %zu\n", sizeof(sector[0].data));
     printf("sizeof (union block) = %zu\n", sizeof(union block));
+}
+
+/*
+ build the Free-Sector Linked List (creates nodes and link them for sectors 1-99)
+return 0 success
+        -1 error 
+ */
+int buildList(void){
+    struct nodeType *prev = NULL; 
+
+    for(int i = 1; i < NUM_SECTORS; i++){
+        struct nodeType *new_node = malloc(sizeof(struct nodeType));
+
+        // check malloc error
+        // if error, also clean up the free sector linked list
+        // set free_list_head back to NULL 
+        if (new_node == NULL){
+            clean_up_linked_list(free_list_head); 
+            free_list_head = NULL; 
+            return -1; 
+        }
+
+        new_node->info = i; 
+        new_node->link = NULL; //must set link to NULL to avoid containing unpredictable address 
+
+        // start of the linked list 
+        if (free_list_head == NULL){
+            free_list_head = new_node;
+        }
+        else {
+            prev->link = new_node; 
+        }
+        prev = new_node; 
+    }
+
+    return 0; // success
 }
 
 /*
@@ -185,4 +223,14 @@ static bool is_valid_block_index(int block_index) {
         return false; 
     }
     return true; 
+}
+
+//helper - clean up the linked list if an error happens
+static void clean_up_linked_list(struct nodeType *cur_node){
+    
+    while (cur_node != NULL){
+        struct nodeType *temp = cur_node->link; 
+        free(cur_node);
+        cur_node = temp; 
+    }
 }
