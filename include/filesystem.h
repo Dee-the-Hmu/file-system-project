@@ -29,7 +29,7 @@ int open_file(const char *name, enum access_mode access_mode);
 int close_file(void);
 
 int write_file(const char *data, int bytes_to_write);
-int read_file(const char *filename, char *buffer); 
+int read_file(char *buffer, int bytes_to_read); 
 
 void list_files(void);
 

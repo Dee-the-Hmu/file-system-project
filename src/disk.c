@@ -185,6 +185,22 @@ int init_directory(int sector_number){
 
 
 /* 
+init data_sector 
+*** assume sector_number is allocated from free_list and is checked for error ***
+*/
+int init_data_sector(int sector_number, int previous_sector_number){
+    // also make sure sector_number 
+    if(sector_number < 1 || !is_valid_sector_index(sector_number) || previous_sector_number < 1 || (!is_valid_sector_index(previous_sector_number))){
+        return -1; 
+    }
+    sector[sector_number].data.backf = previous_sector_number; 
+    sector[sector_number].data.frwdf = 0; 
+    memset(sector[sector_number].data.userdata, 0, 504); //memset(destination, value, number_of_bytes) set 504 bytes of userdata to 0 
+    
+    return 0; 
+}
+
+/* 
 Write to a sector[sector_number].data.userdata
 ***ASSUME the data is already chunked to fit into block size***
 

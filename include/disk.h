@@ -54,6 +54,7 @@ int insert_free_sector(int sector_number);
 // init the root directory and call buildList()
 int init_disk(void); 
 int init_directory(int sector_number);
+int init_data_sector(int sector_number, int previous_sector_number);
 
 //getters and setters for sector's data 
 int write_userdata_to_sector(int block_index, const char *data, int bytes_to_copy);

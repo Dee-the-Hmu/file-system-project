@@ -6,6 +6,7 @@ handles CRUD
 #include <stdbool.h>
 #include <string.h> //for strcpy 
 #include <stdio.h> 
+#include <limits.h> //for short file size overflow
 
 // maintain the information for a Single OPEN file
 struct open_file_state {
@@ -243,10 +244,11 @@ int close_file(void){
 Write File 
 * only 1 file is opened at a time * 
 - validate whether a file is open, its access_mode must be 'I' or 'U'
+- validate input data and bytes_to_write
 - check the directory.dir[open_file_state.directory_entry_index].link 
-    - if link is 0
+    - case 1 if link is 0
         allocate the first data sector - use remove_free_sector
-    - else
+    - case 2 else
         while link != 0 
             follow the link and go to sector[link] and 
             follow the sector[link].data.frwd containing current_position
@@ -259,15 +261,260 @@ Write File
     
 */
 int write_file(const char *data, int bytes_to_write){
+    //validate
     if (!open_file_state.is_open || 
-        (open_file_state.access_mode != MODE_INPUT &&
+        (open_file_state.access_mode != MODE_OUTPUT &&
         open_file_state.access_mode != MODE_UPDATE)){
             return -1; 
         }
+    if (data == NULL || bytes_to_write < 0)
+        return -1; 
+    if (bytes_to_write == 0)
+        return 0; 
+
+    int dir_sector_number = open_file_state.directory_sector_number;
+    int entry_index = open_file_state.directory_entry_index;
+
+    // validate open_file_state
+    if (dir_sector_number < 0 || dir_sector_number >= NUM_SECTORS || 
+        entry_index < 0 || entry_index >= 25){
+            return -1; 
+    }
+    if (sector[dir_sector_number].directory.dir[entry_index].type != 'U')
+        return -1; 
+    if (bytes_to_write > SHRT_MAX - open_file_state.current_position)
+        return -1; 
+    
+
+    int link_sector_number = sector[dir_sector_number].directory.dir[entry_index].link;
+    if (link_sector_number < 0 || link_sector_number >= NUM_SECTORS)
+        return -1;
+
+    int data_sector_number = -1; 
+    int byte_offset = 0;  
+    int first_new_sector = 0; 
+
+    /*
+    case 1: no data sector yet -> allocate the first data sector 
+    - get a new sector number (use remove_free_sector)
+    - init a data sector with that sector number
+    - update the current directory's link = to that data sector
+    */
+
+    if (link_sector_number == 0){
+        //allocate first sector number 
+        data_sector_number = remove_free_sector();
+
+        if (data_sector_number == -1)
+            return -1; 
+        
+        //make/init a data sector at that sector number
+        if (init_data_sector(data_sector_number, 0) != 0){
+            insert_free_sector(data_sector_number); 
+            return -1; 
+        }
+
+        first_new_sector = data_sector_number; 
+
+        // the directory entry’s link is set when the file had no previous data sector
+        sector[dir_sector_number].directory.dir[entry_index].link = first_new_sector; 
+    }
+    /*
+    case 2: current directory has ptr/link to a data sector(s)-> go to the first data sector 
+    - will write to the file at the current_position 
+        - track where to write using the current_position 
+            1 data sector accepts 504 bytes data
+                e.g. current position 600 
+                600 / 504 = 1 link to follow 
+                600 % 504 = 96 byte offset in the 2nd sector (write at position 96)
+        - see if that data sector also extends to other data sectors using data.frwdf
+        - go to the "current_position" byte location to write there
+
+    */
+  
+    else if (link_sector_number != 0) {
+        // first data sector
+        data_sector_number = link_sector_number; 
+
+        // track where to write using the current_position 
+        int num_sector_to_travel_to = open_file_state.current_position / 504;
+
+        for(int i = 0; i < num_sector_to_travel_to; i++){
+            int next_sector = sector[data_sector_number].data.frwdf;
+            if (next_sector < 0 || next_sector >= NUM_SECTORS)
+                return -1; 
+
+            // handle the current_position exactly at = 504 case (we need to travel a sector but frwdf is 0 --> meaning we need to allocate a new data sector)
+            if (next_sector == 0){
+                byte_offset = 504; //we are at the boundary (allocate a new data sector)
+                break; 
+            }
+            data_sector_number = next_sector; 
+        }       
+        
+        // if not edge case (update where to write)
+        if (byte_offset != 504){
+            byte_offset = open_file_state.current_position % 504; 
+        }
+    }
+
+    /*
+    now, we have 
+    - data_sector_number to write the data to 
+    - byte_offset = the position to start writing 
+    */
+
+    /*
+    for both cases, check if we have enough space to write the data into 
+        - size_left = size left in the current data sector 
+        - size_left += size left in the other data sector that the current data sectors it extends to 
+        - if size_left < bytes_to_write --> allocate more data sectors 
+        - calculate how many extra data sectors we need
+    */
+    int size_left_of_current_data_sector = 504 - byte_offset;
 
     
+    int last_existing_data_sector_number = data_sector_number; 
+
+    // size_left += size left in the other data sector that the current data sectors it extends to 
+    while (sector[last_existing_data_sector_number].data.frwdf != 0){
+        int next_sector =
+        sector[last_existing_data_sector_number].data.frwdf;
+
+        if (next_sector < 1 || next_sector >= NUM_SECTORS)
+            return -1;
         
+        last_existing_data_sector_number = next_sector; 
+        size_left_of_current_data_sector += 504; 
+    }
+
+    // if size_left < bytes_to_write --> allocate more data sectors 
+    int num_extra_data_sectors = 0;
+
+    // calculate how many extra data sectors we need
+    if (bytes_to_write > size_left_of_current_data_sector) {
+        int remaining_bytes_to_write = bytes_to_write - size_left_of_current_data_sector; 
+        num_extra_data_sectors = (remaining_bytes_to_write + 503) / 504; // + 503 ceiling division 
+    }
+
+    // new data sectors must be appended after the last existing sector 
+    int previous_sector = last_existing_data_sector_number; 
+
+    // allocate new data sectors 
+    while (num_extra_data_sectors > 0){
+        int new_data_sector_number = remove_free_sector(); 
+
+        // clean up if error
+        if (new_data_sector_number == -1){
+            // clean up all allocated sectors if there are any
+            int current = first_new_sector; 
+            while (current != 0){
+                int next = sector[current].data.frwdf; 
+                insert_free_sector(current);
+                current = next; 
+            }
+            // since we created new sector and changed the link to the new data sector number (redo that)
+            if (link_sector_number == 0){
+                sector[dir_sector_number].directory.dir[entry_index].link = 0; 
+            }
+            else {
+                sector[last_existing_data_sector_number].data.frwdf = 0;
+            }
+            return -1; 
+        }
+
+        //no error -> init data sector - using that data sector number 
+        // if error, clean up 
+        if (init_data_sector(new_data_sector_number, previous_sector) != 0){
+            insert_free_sector(new_data_sector_number);
+
+            // clean up all allocated sectors if there are any
+            int current = first_new_sector; 
+            while (current != 0){
+                int next = sector[current].data.frwdf; 
+                insert_free_sector(current);
+                current = next; 
+            }
+            // we created new sector and changed the link to the new data sector number (redo that)
+            if (link_sector_number == 0){
+                sector[dir_sector_number].directory.dir[entry_index].link = 0; 
+            }
+            else {
+                sector[last_existing_data_sector_number].data.frwdf = 0;
+            }
+            return -1; 
+        }
+
+        // no error -> connect with the previous_sector's frwd 
+        if (previous_sector != 0){
+            sector[previous_sector].data.frwdf = new_data_sector_number; 
+        }
+        
+
+        //records the first new sector allocated 
+        // so that if something fails along the way, we can clean up starting from here 
+        if (first_new_sector == 0){
+            first_new_sector = new_data_sector_number; 
+        }
+        previous_sector = new_data_sector_number; 
+    }
+
+    /*
+    now, we have 
+    - data_sector_number to write the data to and 
+    - byte_offset = the position to start writing at that data sector number
+    - all new sectors needed to fit the data are also allocated
+    - previous_sector = last allocated sector
+    - first_new_sector = first newly alloacted sector (to clean up if any error)
+    */
+
+    /*
+    write to the file 
+        - write the first chunk (first data sector)
+            - calculate if the first chunk can fit all the data or 
+            - calculate how many bytes we can write to the first chunk 
+            - use memcpy to write the first chunk 
+            - update the data_offset (where to copy from the data to the file)
+            - remaining bytes = byte to write - bytes wrote to the first data sector
+        - if there are remaining bytes_to_write to the file  (remaining allocated data sectors)
+            - write 504 bytes to each 'frwdf' sector until the last chunk 
+            - update the data_offset
+            - update the remaining bytes
+        - update the current open_file_state.current_position with the size of the data 
+        - update the directory's entry dir[entry_index].size 
+    */
+    int first_chunk_bytes = 504 - byte_offset; 
+    if (first_chunk_bytes > bytes_to_write){
+        first_chunk_bytes = bytes_to_write; 
+    }    
+    memcpy(sector[data_sector_number].data.userdata + byte_offset, data, first_chunk_bytes);
+
+    // write the remaining chunk (each chunk 504 bytes unless its the final chunk)
+    int remaining_bytes = bytes_to_write - first_chunk_bytes; 
+    int data_offset = first_chunk_bytes;
+
+    while (remaining_bytes > 0){
+        data_sector_number = sector[data_sector_number].data.frwdf;
+        int cur_chunk_bytes = (remaining_bytes < 504) ? remaining_bytes : 504; 
+
+        memcpy(sector[data_sector_number].data.userdata, data + data_offset, cur_chunk_bytes);
+
+        data_offset += cur_chunk_bytes; 
+        remaining_bytes -=  cur_chunk_bytes; 
+    }
+
+    // update the open_file_state
+    open_file_state.current_position += bytes_to_write; 
+
+    // update the directory entry's file size 
+    if(open_file_state.current_position > sector[dir_sector_number].directory.dir[entry_index].size){
+        sector[dir_sector_number].directory.dir[entry_index].size = open_file_state.current_position; 
+    }
+    return 0; 
 }
+    
+        
+
 
 
 /*
@@ -283,64 +530,13 @@ int delete_file(const char *filename) {
 }
 
 
-/* assume file is already created before writing
-
-
-*/
-int write_file(const char *filename, const char *data) {
-
-    return 0;    
-}
-
 
 /* 
 Read from the File (Retrieve previously stored data)
-o	Find the file’s allocated blocks 
-o	retrieve its data.
-    return 
-        -1 = file not exist 
-        -2 = file reading error 
-        0 successful
-***! buffer passed by the caller must be large enough to hold the entire file
+
 */
-int read_file(const char *filename, char *buffer){
-    int file_index = find_file_index(filename);
-    int first_block_index;
+int read_file(char *buffer, int bytes_to_read){
 
-    //file not exist 
-    if (file_index == -1){
-        return -1;
-    }
-
-    first_block_index = files[file_index].first_block_index;
-
-    //find all the blocks and READ them 
-    int curr_block_index = first_block_index; 
-    int next_block_index; 
-
-    //init the output buffer
-    buffer[0] = '\0'; //since strcat searches for the existing '\0' before appending
-
-    //use another buffer to read each block 
-    char block_buffer[BLOCK_SIZE];
-
-    while(curr_block_index != -1){        
-        int read_block_return = read_block(curr_block_index, block_buffer); //success 0, invalid index or block is free (no data in it) -1
-
-        if(read_block_return != 0){
-            return -2; //invalid index OR a free/empty block
-        }
-
-        //append the current block buffer  to the output buffer
-        strcat(buffer, block_buffer); 
-
-        //get next block
-        next_block_index = get_next_block(curr_block_index); //success "next block index", end of chain -1, invalid index or the cur block index is not allocated yet -2
-        if(next_block_index == -2) { //invalid index or current block is not allocated yet (free)
-            return -2;
-        }
-        curr_block_index = next_block_index;
-    }
     return 0; 
 }
 
