@@ -533,9 +533,111 @@ int delete_file(const char *filename) {
 
 /* 
 Read from the File (Retrieve previously stored data)
+- validate
+    - the input parameters 
+    - the open_file_state 
+    - whether the sector is a valid data sector or not 
+- get the total size of the current open file  (can start reading from the current position)
+- validate the current position 
+    - size_left_to_read = total size - current position 
+- if bytes_to_read > size_left_to_read
+    - only read up to size_left_to_read
+- else 
+    - only read up to bytes_to_read 
+- calculate the data sector number we need to travel to and the starting position in that data sector
+
 
 */
 int read_file(char *buffer, int bytes_to_read){
+
+    if (buffer == NULL || bytes_to_read < 0)
+        return -1; 
+    if (!open_file_state.is_open ||
+        (open_file_state.access_mode != MODE_INPUT &&
+        open_file_state.access_mode != MODE_UPDATE)
+    )
+        return -1; 
+
+    int dir_sector_number = open_file_state.directory_sector_number;
+    int entry_index = open_file_state.directory_entry_index;
+
+    if (dir_sector_number < 0 || dir_sector_number >= NUM_SECTORS ||
+        entry_index < 0 || entry_index >= 25    
+    )
+        return -1; 
+    if (sector[dir_sector_number].directory.dir[entry_index].type != 'U')
+        return -1; 
+
+    int first_data_sector_link_num = sector[dir_sector_number].directory.dir[entry_index].link;  
+    if( first_data_sector_link_num < 0 || first_data_sector_link_num >= NUM_SECTORS)
+        return -1; 
+
+    // validate the current position 
+    int file_size = sector[dir_sector_number].directory.dir[entry_index].size; 
+
+    if (open_file_state.current_position < 0 ||
+        open_file_state.current_position > file_size
+    )
+        return -1; 
+    
+    // read up to either bytes_to_read or size_left_to_read 
+    int size_left_to_read = file_size - open_file_state.current_position; 
+    if (bytes_to_read > size_left_to_read){
+        bytes_to_read = size_left_to_read; 
+    }
+
+    // file says data exists but no data sector
+    if (bytes_to_read > 0 && first_data_sector_link_num == 0)
+        return -1;
+
+    // calculate which data sector and what actual postion inside that sector to start reeading using the current_position 
+    int num_sector_to_travel_to = open_file_state.current_position / 504; 
+    int byte_offset = open_file_state.current_position % 504; //offset for the file 
+    int buffer_offset = 0; //offset for the buffer 
+    
+    int data_sector_num = first_data_sector_link_num; 
+    for (int i = 0; i < num_sector_to_travel_to; i++){
+        int next_sector = sector[data_sector_num].data.frwdf; 
+
+        // broken data sector chain (need to travel but no sector to travel to)
+        if (next_sector <=0 || next_sector >= NUM_SECTORS)
+            return -1;
+
+        data_sector_num = next_sector; 
+    }
+
+    // start reading
+    // read the first chunk
+    int first_chunk_bytes_to_read = 504 - byte_offset; 
+    if (first_chunk_bytes_to_read > bytes_to_read){
+        first_chunk_bytes_to_read = bytes_to_read;
+    }
+
+    // memcpy(destination, source, number_of_bytes)
+    memcpy(buffer, sector[data_sector_num].data.userdata + byte_offset, first_chunk_bytes_to_read);
+    // update 
+    bytes_to_read -= first_chunk_bytes_to_read; 
+    buffer_offset += first_chunk_bytes_to_read; 
+    byte_offset = 0; 
+
+    // read the remaining chunks 
+    while (bytes_to_read > 0 ){
+        data_sector_num = sector[data_sector_num].data.frwdf; 
+
+        if (data_sector_num <= 0 || data_sector_num >= NUM_SECTORS) 
+            return -1;
+
+        int cur_bytes_to_read = (bytes_to_read < 504) ? bytes_to_read : 504; 
+
+        memcpy(buffer + buffer_offset, sector[data_sector_num].data.userdata, cur_bytes_to_read);
+
+        // update 
+        buffer_offset += cur_bytes_to_read;
+        bytes_to_read -= cur_bytes_to_read; 
+    }
+    
+    // update the file position after reading 
+    open_file_state.current_position += buffer_offset; 
 
     return 0; 
 }
@@ -548,105 +650,6 @@ o	Iterate the metadata array
 */
 void list_files(void){
 
-    //syntax = % [flags] [width] type
-    printf("%-32s %-10s %-10s\n", "Filename", "Size (bytes)", "Blocks"); //syntax %s = string, %d = integer,  - = left align, reverse 32 char spacs 
-    printf("--------------------------------------------------------\n");
-    for(int i = 0; i < MAX_FILES; i++){
-        if (files[i].in_use == true){
-            
-            printf("%-32s %-10d %-10d\n",
-                files[i].name,
-                files[i].file_size,
-                num_allocated_blocks(files[i].name));
-        }
-    }
-}
-
-int get_file_size(const char *filename){
-    int file_index = find_file_index(filename);
-
-    if (file_index == -1){
-        return -1; //file does NOT exist
-    }
-
-    return files[file_index].file_size; 
-}
-
-
-//helper 
-/*
-return the file index in the FileMetadata Files array
-return -1 if not found 
-*/
-static int find_file_index(const char *filename){
-    for (int i = 0; i < MAX_FILES; i++){
-        if(files[i].in_use && strcmp(files[i].name, filename) == 0){
-            return i;
-        }
-    }
-    return -1;
-}
-
-/*
-find all the blocks of a file and free them 
-mark those block indices free in Bitmap
-return
-    -2 invalid index or already free block
-    0 success
-*/
-static int free_file_blocks(int first_block_index){
-    int curr_block_index = first_block_index; 
-    int next_block_index; 
-    while(curr_block_index != -1){
-        next_block_index = get_next_block(curr_block_index); //success "next block index", end of chain -1, invalid index or the cur block index is not allocated yet -2
-
-        if(next_block_index == -2) { //invalid index or current block is not allocated yet (free)
-            return -2;
-        }
-        
-        int free_block_return = free_block(curr_block_index); //success 0, already free -2, invalid the pass in curr_block_index -1
-
-        if(free_block_return != 0){
-            return -2; //invalid index OR already free block
-        }
-        curr_block_index = next_block_index;
-    }
-    return 0; 
-}
-
-/*
-find the number of allocated blocks for a file
-return 
-    -1 file does not exist
-    -2 invalid index or current block is not allocated (invalid block chain)
-    else return the total 
-*/
-static int num_allocated_blocks(const char *filename){
-    int file_index = find_file_index(filename); 
-
-    if(file_index == -1){
-        return -1; //does not exist 
-    }
-
-    int first_block_index = files[file_index].first_block_index; 
-
-    if (first_block_index == -1){ //no blocks allocated for this file 
-        return 0; 
-    }
-
-    int total = 0; 
-    int curr_block_index = first_block_index; 
-    int next_block_index; 
-    while(curr_block_index != -1){
-        total++; 
-        
-        next_block_index = get_next_block(curr_block_index); 
-        if(next_block_index == -2){ //invalid index or current block is not allocated yet (free)
-            return -2; 
-        }
-        curr_block_index = next_block_index; 
-    }
-    return total; 
 }
 
 
