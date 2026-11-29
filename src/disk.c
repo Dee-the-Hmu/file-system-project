@@ -43,7 +43,6 @@ int verify_sizes(void){
         entry_size != 20 ||
         data_size != 512 ||
         union_size != 512) {
-        printf("Incorrect structure sizes.\n");
         return -1;
     }
     return 0;
@@ -239,6 +238,18 @@ int read_userdata_from_sector(int sector_number, char* buffer, int bytes_to_copy
 
     memcpy(buffer, sector[sector_number].data.userdata, bytes_to_copy); 
     return 0; 
+}
+
+/*
+when the user exits the program
+- free all the free_list nodes 
+- start from the head
+- call the helper  --  clean_up_linked_list(node)
+
+*/
+void cleanup_disk(void) {
+    clean_up_linked_list(free_list_head); 
+    free_list_head = NULL;
 }
 
 

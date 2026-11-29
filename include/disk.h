@@ -60,5 +60,8 @@ int init_data_sector(int sector_number, int previous_sector_number);
 int write_userdata_to_sector(int block_index, const char *data, int bytes_to_copy);
 int read_userdata_from_sector(int block_index, char *buffer, int bytes_to_copy);
 
+// clean up the free_list (free)
+void cleanup_disk(void);
+
 
 #endif
