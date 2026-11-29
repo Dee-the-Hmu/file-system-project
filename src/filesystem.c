@@ -888,6 +888,9 @@ int list_directory(void){
     - same name 
     - must be 'D' type 
 - if found, set the current_directory to this directory entry's link (actual directory sector number)
+
+return -2 not found / corrupt chain  
+        0 success
 */
 int change_directory(const char *name){
     if (name == NULL ||
@@ -899,6 +902,29 @@ int change_directory(const char *name){
     if (scan_directory < 0 || scan_directory >= NUM_SECTORS){
         return -1; 
     }
+
+    int found_sector; 
+    int found_dir_entry_index; 
+
+    // find the directory / file with the same name
+    int result = find_entry_with_name(name, &found_sector, &found_dir_entry_index);
+    if( result != 0){
+        return result; 
+    }
+
+    char type = sector[found_sector].directory.dir[found_dir_entry_index].type; 
+    if (type != 'D'){
+        return -2; 
+    }
+
+   int result_directory = sector[found_sector].directory.dir[found_dir_entry_index].link;
+
+   if (result_directory < 1 || result_directory >= NUM_SECTORS)
+        return -2; 
+
+    current_directory = result_directory;
+
+    return 0; 
 }
 
 
