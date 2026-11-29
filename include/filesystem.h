@@ -33,7 +33,12 @@ int read_file(char *buffer, int bytes_to_read);
 
 int delete_file(const char *filename);
 
-void list_files(void);
+// commands
+void go_to_root(void); // ROOT 
+int seek_file(int position); // SEEK 
+int list_directory(void); // DIR 
+int change_directory(const char *name); // CD 
+
 
 int get_file_size(const char *filename); 
 

@@ -554,62 +554,27 @@ int delete_file(const char *name) {
    if (name == NULL || name[0] == '\0' || strlen(name) > 8)
        return -1;
 
-    // file or directory
-    int cur_dir = current_directory; 
-    bool is_a_file = false; 
-    bool found = false; 
-
-    int found_sector = -1; 
-    int found_dir_entry_index = -1; 
+    int found_sector; 
+    int found_dir_entry_index; 
 
     // for rollback (if inserting the sector numbers to the free_list fails in the middle)
     int freed_sectors[NUM_SECTORS]; 
     int freed_count = 0; 
 
-    while(true){
-        for (int i = 0; i < 25; i++){
-            // found the name 
-            if (sector[cur_dir].directory.dir[i].type != 'F' &&
-                strcmp(sector[cur_dir].directory.dir[i].name, name) == 0){
-
-                if (sector[cur_dir].directory.dir[i].type == 'U'){
-                    is_a_file = true; 
-                }
-                else if (sector[cur_dir].directory.dir[i].type == 'D'){
-                    is_a_file = false; 
-                }
-                else { // invalid entry type 
-                    return -2; 
-                }
-                found_sector = cur_dir; 
-                found_dir_entry_index = i; 
-                found = true; 
-                break;
-            }
-        }
-
-        if (found){
-            break; 
-        }
-
-        // update 
-        int next_dir = sector[cur_dir].directory.frwd; 
-        if (next_dir < -1 || next_dir >= NUM_SECTORS){
-            return -2; 
-        }
-
-        //no next dir
-        if (next_dir == 0 || next_dir == -1){
-            break; 
-        }
-        cur_dir = next_dir; 
+    int result = find_entry_with_name(name, &found_sector, &found_dir_entry_index);  // pass the address with & 
+    if (result != 0){
+        return result; 
     }
 
-    // does not exist 
-    if (!found){
+    bool is_a_file = false; 
+    int type = sector[found_sector].directory.dir[found_dir_entry_index].type;
+    if(type == 'U')
+        is_a_file = true; 
+    else if (type == 'D') 
+        is_a_file = false; 
+    else //'F' or invalid type 
         return -1; 
-    }
-
+    
     // case 1: for a regular file
     if (is_a_file){
         // if the file is open, cannot delete
@@ -619,11 +584,29 @@ int delete_file(const char *name) {
         )
             return -1; 
 
+        // use a counter to avoid the cycle (can loop forever if frwd contains a cycle)
+        int scanned_file_sectors = 0; 
+
         // first data sector 
         int data_sector_number = sector[found_sector].directory.dir[found_dir_entry_index].link;
 
+        // validate the current file size 
+        int file_size = sector[found_sector].directory.dir[found_dir_entry_index].size; 
+        if (file_size < 0 ||
+            (file_size == 0 && data_sector_number != 0) ||
+            (file_size > 0 && data_sector_number == 0)) {
+            return -2;
+        }
+
         // add the data sector numbers to the free list
         while (data_sector_number != 0){
+
+            // check the scanned sectors 
+            if (scanned_file_sectors++ >= NUM_SECTORS){
+                rollback_inserted_sectors(freed_count, freed_sectors); 
+                return -2; 
+            }
+
             if (data_sector_number < 1 || data_sector_number >= NUM_SECTORS)
                 return -2; 
 
@@ -643,14 +626,6 @@ int delete_file(const char *name) {
             freed_sectors[freed_count++] = data_sector_number; 
             data_sector_number = next_sector_number; 
         }
-
-        //update the directory after freeing all the sectors that belong to the file 
-        sector[found_sector].directory.dir[found_dir_entry_index].type = 'F';
-        sector[found_sector].directory.dir[found_dir_entry_index].name[0] = '\0';
-        sector[found_sector].directory.dir[found_dir_entry_index].link = 0; 
-        sector[found_sector].directory.dir[found_dir_entry_index].size = 0; 
-
-        sector[found_sector].directory.free++; 
     }
     
     // case 2: for a directory 
@@ -660,9 +635,17 @@ int delete_file(const char *name) {
         if (dir_sector_number < 1 || dir_sector_number >= NUM_SECTORS)
             return -2; 
 
+        int scanned_directory_sectors = 0; 
+
         //check if its entries are empty 
         int scan_sector = dir_sector_number; 
         while (scan_sector != 0){
+
+            //check the scaned sectors 
+            if (scanned_directory_sectors++ >= NUM_SECTORS){
+                return -2; 
+            }
+
             if (scan_sector < 1 || scan_sector >= NUM_SECTORS)
                 return -2; 
 
@@ -676,7 +659,6 @@ int delete_file(const char *name) {
             int next_sector = sector[scan_sector].directory.frwd;
             if (next_sector < 0 || next_sector >= NUM_SECTORS)
                 return -2; 
-
             scan_sector = next_sector;
         }
         
@@ -692,15 +674,16 @@ int delete_file(const char *name) {
             freed_sectors[freed_count++] = dir_sector_number;
             dir_sector_number = next_sector; 
         }
-
-        // update the parent directory 
-        sector[found_sector].directory.dir[found_dir_entry_index].type = 'F';
-        sector[found_sector].directory.dir[found_dir_entry_index].name[0] = '\0';
-        sector[found_sector].directory.dir[found_dir_entry_index].link = 0; 
-        sector[found_sector].directory.dir[found_dir_entry_index].size = 0; 
-
-        sector[found_sector].directory.free++; 
     }
+
+    //for both cases 
+    //update the parent directory after freeing all the sectors that belong to the file 
+    sector[found_sector].directory.dir[found_dir_entry_index].type = 'F';
+    sector[found_sector].directory.dir[found_dir_entry_index].name[0] = '\0';
+    sector[found_sector].directory.dir[found_dir_entry_index].link = 0; 
+    sector[found_sector].directory.dir[found_dir_entry_index].size = 0; 
+
+    sector[found_sector].directory.free++; 
     return 0;
 }
 
@@ -818,12 +801,104 @@ int read_file(char *buffer, int bytes_to_read){
 
 
 /*
-List Files
-o	Iterate the metadata array
-        - print “Name” “Size” “Allocated Blocks” 
+ROOT - go to the root 
 */
-void list_files(void){
+void go_to_root(void){
+    current_directory = 0; 
+}
 
+
+/*
+SEEK - changes the current open file 's position
+- validate if the postion is < the file size 
+*/
+int seek_file(int position){
+    // validate 
+    if (!open_file_state.is_open)
+        return -1; 
+
+    int dir_sector_number = open_file_state.directory_sector_number;
+    int entry_index = open_file_state.directory_entry_index; 
+
+    if (dir_sector_number < 0 ||
+        dir_sector_number >= NUM_SECTORS ||
+        entry_index < 0 ||
+        entry_index >= 25)
+            return -1;
+
+    int file_size = sector[dir_sector_number].directory.dir[entry_index].size; 
+
+    if (position < 0 || position > file_size)
+        return -1; 
+
+    // update 
+    open_file_state.current_position = position;
+
+    return 0; 
+}
+
+
+/* 
+DIR - list all the directory entries ('U' regular files and 'D' directories)
+*/
+int list_directory(void){
+    int scan_directory = current_directory; 
+
+    while (true){
+        if (scan_directory < 0 || scan_directory >= NUM_SECTORS)
+            return -1; 
+
+        for (int i = 0; i < 25; i++){
+            char type = sector[scan_directory].directory.dir[i].type; 
+
+            // regular file
+            if (type == 'U'){
+                printf("U %s %d bytes\n",
+                    sector[scan_directory].directory.dir[i].name,
+                    sector[scan_directory].directory.dir[i].size
+                );
+            }
+            else if (type == 'D'){
+                printf("D %s\n",
+                    sector[scan_directory].directory.dir[i].name);
+            }
+            else if (type != 'F'){ // if not F -- invalid entry type
+                return -1; 
+            }
+        }
+
+        int next_directory = sector[scan_directory].directory.frwd; 
+        if (next_directory < -1 || next_directory >= NUM_SECTORS) // root's frwd = -1
+            return -1; 
+
+        // no next directory 
+        if (next_directory == 0 || next_directory == -1)   
+            break;
+
+        scan_directory = next_directory; 
+    }
+    return 0; 
+}
+
+
+/*
+ CD -- change directory
+- validate the name 
+- find the directory inside the current directory's dir[] and its extension sectors
+    - same name 
+    - must be 'D' type 
+- if found, set the current_directory to this directory entry's link (actual directory sector number)
+*/
+int change_directory(const char *name){
+    if (name == NULL ||
+        name[0] == '\0' ||
+        strlen(name) > 8)
+        return -1; 
+
+    int scan_directory = current_directory; 
+    if (scan_directory < 0 || scan_directory >= NUM_SECTORS){
+        return -1; 
+    }
 }
 
 
@@ -957,4 +1032,76 @@ static int rollback_inserted_sectors(int freed_count, const int freed_sectors[])
     }       
 
     return 0; 
+}
+
+
+/*
+helper - given a name, find out if it is a directory or a file 
+    - iterate the current directory's entries    
+        - compare the name
+        - return the sector number and dir_entry_index 
+
+return -2 broken/corrupted sector link
+        -1 does not exist or invalid ptrs
+        0 success
+*/
+static int find_entry_with_name(const char *name, int *found_sector, int *found_dir_entry_index){
+
+    // validate the ptrs before using them
+    if (name == NULL ||
+        found_sector == NULL ||
+        found_dir_entry_index == NULL
+    )
+        return -1; 
+
+    // file or directory
+    int cur_dir = current_directory; 
+    if (cur_dir < 0 || cur_dir >= NUM_SECTORS) {
+        return -2;
+    }
+    bool found = false; 
+
+    int scanned_directory_sectors = 0; 
+
+    while(true){
+
+        // avoid looping forever if frwd links form a cycle 
+        if (scanned_directory_sectors++ >= NUM_SECTORS)
+            return -2; 
+
+        for (int i = 0; i < 25; i++){
+            // found the name 
+            if (sector[cur_dir].directory.dir[i].type != 'F' &&
+                strcmp(sector[cur_dir].directory.dir[i].name, name) == 0){
+
+                *found_sector = cur_dir; 
+                *found_dir_entry_index = i; 
+                found = true; 
+                break;
+            }
+        }
+        if (found){
+            break; 
+        }
+
+        // update 
+        int next_dir = sector[cur_dir].directory.frwd; 
+        if (next_dir < -1 || next_dir >= NUM_SECTORS){
+            return -2; 
+        }
+
+        //no next dir
+        if (next_dir == 0 || next_dir == -1){
+            break; 
+        }
+        cur_dir = next_dir; 
+    }
+
+    // does not exist 
+    if (!found){
+        return -1; 
+    }
+
+    return 0; 
+
 }
