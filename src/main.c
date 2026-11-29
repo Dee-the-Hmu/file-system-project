@@ -316,19 +316,22 @@ parsers - parse the user input and validate according to the command
 // CREATE U name or CREATE D name 
 static int parse_create_command(const char *input, char *create_type, char *name){
     char command[16];
+    char type_token[16];
     char extra; //will reject if more than 3 fields 
 
     if (input == NULL || create_type == NULL || name == NULL)
         return -1; 
 
-    int fields = sscanf(input, "%15s %c %8s %c", command, create_type, name, &extra); 
+    int fields = sscanf(input, "%15s %15s %8s %c", command, type_token, name, &extra); 
 
     // only accept CREATE U name and CREATE D name 
-    if (fields != 3 || strcmp(command, "CREATE") != 0)
+    if (fields != 3 || strcmp(command, "CREATE") != 0 || 
+        strlen(type_token) != 1 ||
+        (type_token[0] != 'U' && type_token[0] != 'D')
+    )
         return -1; 
 
-    if (*create_type != 'U' && *create_type != 'D')
-        return -1; 
+    *create_type = type_token[0];
 
     return 0; 
 }

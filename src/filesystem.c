@@ -387,11 +387,15 @@ int write_file(const char *data, int bytes_to_write){
 
     
     int last_existing_data_sector_number = data_sector_number; 
+    int scanned_data_sectors = 0;
 
     // size_left += size left in the other data sector that the current data sectors it extends to 
     while (sector[last_existing_data_sector_number].data.frwdf != 0){
-        int next_sector =
-        sector[last_existing_data_sector_number].data.frwdf;
+
+        if (scanned_data_sectors++ >= NUM_SECTORS)
+            return -1; 
+
+        int next_sector = sector[last_existing_data_sector_number].data.frwdf;
 
         if (next_sector < 1 || next_sector >= NUM_SECTORS)
             return -1;
@@ -469,6 +473,7 @@ int write_file(const char *data, int bytes_to_write){
             first_new_sector = new_data_sector_number; 
         }
         previous_sector = new_data_sector_number; 
+        num_extra_data_sectors--; 
     }
 
     /*
