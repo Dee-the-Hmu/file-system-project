@@ -31,6 +31,8 @@ int close_file(void);
 int write_file(const char *data, int bytes_to_write);
 int read_file(char *buffer, int bytes_to_read); 
 
+int delete_file(const char *filename);
+
 void list_files(void);
 
 int get_file_size(const char *filename); 

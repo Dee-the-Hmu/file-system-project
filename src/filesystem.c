@@ -15,10 +15,12 @@ struct open_file_state {
     int directory_entry_index;
     enum access_mode access_mode;
     int current_position;
+    char *filename; 
 };
 
 
 static bool dir_name_already_exists(const char *name); 
+static int rollback_inserted_sectors(int freed_count, const int freed_sectors[]);
 
 static int current_directory = 0; // set to the root
 
@@ -204,6 +206,7 @@ int open_file(const char *name, enum access_mode access_mode){
     open_file_state.directory_sector_number = sector_number;
     open_file_state.directory_entry_index = entry_index; 
     open_file_state.access_mode = access_mode; 
+    strcpy(open_file_state.filename, name); 
 
     //O = program write to the file --> current_position = the end of the file
     if (access_mode == MODE_OUTPUT){ 
@@ -235,6 +238,7 @@ int close_file(void){
     open_file_state.directory_entry_index = -1;
     open_file_state.access_mode = '\0';
     open_file_state.current_position = 0;
+    open_file_state.filename[0] = '\0';
 
     return 0;
 }
@@ -518,17 +522,187 @@ int write_file(const char *data, int bytes_to_write){
 
 
 /*
-Delete the file with its filename
-o	
-- return -1 file not exist
-- return -2 error deleting (corrupted/invalid block chain)
-- return 0 success 
+Delete (a file or a subdirectory)
+- validate the name
+- check if it is a file or a directory -- using the current_directory 
+    - iterate thru all the subdirectories and each directory entry inside them and compare the name 
+    - if found check the type if 'U' = regular file, 'D' = directory 
+
+- case 1: for a regular file
+    - check if the file is open -> can't delete an open file 
+    - start the at directory.link (first data sector)
+    - add the current sector number back to the free list 
+    - go to the data_sector_number.frwdf until frwdf != 0
+    - update 
+        the directory.dir[i].type = 'F' (unused)
+        increment the directory.free++
+    
+- case 2: for a directory
+    - make sure all its dir[25] entries are 'F' (not used)
+    - if the directory extends with frwd, make sure all of their entries dir[25].type = 'F'
+    - update 
+        the directory.dir[i].type = 'F' (unused)
+        increment the directory.free++
+
+return 0 success
+    -1 error can't delte
+    -2 error (broken/corrupted link/frwdf chain)
+    -3 directory not empty (cannot be deleted)
+- 
 */
-int delete_file(const char *filename) {
-   
+int delete_file(const char *name) {
+   if (name == NULL || name[0] == '\0' || strlen(name) > 8)
+       return -1;
+
+    // file or directory
+    int cur_dir = current_directory; 
+    bool is_a_file = false; 
+    bool found = false; 
+
+    int found_sector = -1; 
+    int found_dir_entry_index = -1; 
+
+    // for rollback (if inserting the sector numbers to the free_list fails in the middle)
+    int freed_sectors[NUM_SECTORS]; 
+    int freed_count = 0; 
+
+    while(true){
+        for (int i = 0; i < 25; i++){
+            // found the name 
+            if (sector[cur_dir].directory.dir[i].type != 'F' &&
+                strcmp(sector[cur_dir].directory.dir[i].name, name) == 0){
+
+                if (sector[cur_dir].directory.dir[i].type == 'U'){
+                    is_a_file = true; 
+                }
+                else if (sector[cur_dir].directory.dir[i].type == 'D'){
+                    is_a_file = false; 
+                }
+                else { // invalid entry type 
+                    return -2; 
+                }
+                found_sector = cur_dir; 
+                found_dir_entry_index = i; 
+                found = true; 
+                break;
+            }
+        }
+
+        if (found){
+            break; 
+        }
+
+        // update 
+        int next_dir = sector[cur_dir].directory.frwd; 
+        if (next_dir < -1 || next_dir >= NUM_SECTORS){
+            return -2; 
+        }
+
+        //no next dir
+        if (next_dir == 0 || next_dir == -1){
+            break; 
+        }
+        cur_dir = next_dir; 
+    }
+
+    // does not exist 
+    if (!found){
+        return -1; 
+    }
+
+    // case 1: for a regular file
+    if (is_a_file){
+        // if the file is open, cannot delete
+        if (open_file_state.is_open && strcmp(open_file_state.filename, name) == 0 &&
+            open_file_state.directory_sector_number == found_sector &&
+            open_file_state.directory_entry_index == found_dir_entry_index
+        )
+            return -1; 
+
+        // first data sector 
+        int data_sector_number = sector[found_sector].directory.dir[found_dir_entry_index].link;
+
+        // add the data sector numbers to the free list
+        while (data_sector_number != 0){
+            if (data_sector_number < 1 || data_sector_number >= NUM_SECTORS)
+                return -2; 
+
+            int next_sector_number = sector[data_sector_number].data.frwdf; 
+
+            if (next_sector_number < 0 || next_sector_number >= NUM_SECTORS){
+                rollback_inserted_sectors(freed_count, freed_sectors);
+                return -2; 
+            }
+            
+            if (insert_free_sector(data_sector_number) != 0){
+                rollback_inserted_sectors(freed_count, freed_sectors);
+                return -2; 
+            }
+
+
+            freed_sectors[freed_count++] = data_sector_number; 
+            data_sector_number = next_sector_number; 
+        }
+
+        //update the directory after freeing all the sectors that belong to the file 
+        sector[found_sector].directory.dir[found_dir_entry_index].type = 'F';
+        sector[found_sector].directory.dir[found_dir_entry_index].name[0] = '\0';
+        sector[found_sector].directory.dir[found_dir_entry_index].link = 0; 
+        sector[found_sector].directory.dir[found_dir_entry_index].size = 0; 
+
+        sector[found_sector].directory.free++; 
+    }
+    
+    // case 2: for a directory 
+    else {
+        int dir_sector_number = sector[found_sector].directory.dir[found_dir_entry_index].link; 
+
+        if (dir_sector_number < 1 || dir_sector_number >= NUM_SECTORS)
+            return -2; 
+
+        //check if its entries are empty 
+        int scan_sector = dir_sector_number; 
+        while (scan_sector != 0){
+            if (scan_sector < 1 || scan_sector >= NUM_SECTORS)
+                return -2; 
+
+            //check its entries 
+            for (int i = 0; i < 25; i++){
+                // not empty = can't delete
+                if (sector[scan_sector].directory.dir[i].type != 'F')
+                    return -3;
+            }
+
+            int next_sector = sector[scan_sector].directory.frwd;
+            if (next_sector < 0 || next_sector >= NUM_SECTORS)
+                return -2; 
+
+            scan_sector = next_sector;
+        }
+        
+        //all the dir_entries are empty -> now delete (first free) then update
+        while (dir_sector_number != 0){
+            int next_sector = sector[dir_sector_number].directory.frwd; 
+
+            if (insert_free_sector(dir_sector_number) != 0){
+                rollback_inserted_sectors(freed_count, freed_sectors);
+                return -2; 
+            }
+
+            freed_sectors[freed_count++] = dir_sector_number;
+            dir_sector_number = next_sector; 
+        }
+
+        // update the parent directory 
+        sector[found_sector].directory.dir[found_dir_entry_index].type = 'F';
+        sector[found_sector].directory.dir[found_dir_entry_index].name[0] = '\0';
+        sector[found_sector].directory.dir[found_dir_entry_index].link = 0; 
+        sector[found_sector].directory.dir[found_dir_entry_index].size = 0; 
+
+        sector[found_sector].directory.free++; 
+    }
     return 0;
 }
-
 
 
 /* 
@@ -769,6 +943,18 @@ static int find_or_extend_directory_entry(int *entry_sector, int *entry_index){
 
     *entry_sector = subdir_entry_sector;
     *entry_index = subdir_entry_index;
+
+    return 0; 
+}
+
+
+static int rollback_inserted_sectors(int freed_count, const int freed_sectors[]){
+    for (int i = freed_count - 1; i >= 0; i--){
+        int removed_sector = remove_free_sector();
+
+        if (removed_sector != freed_sectors[i])
+            return -2; //removed sector is not the recently inserted sector 
+    }       
 
     return 0; 
 }
