@@ -24,6 +24,14 @@ enum command_type {
 static void display_menu(void);
 static enum command_type get_user_cmd(const char *input);
 
+static int parse_create_command(const char *input, char *create_type, char *name);
+static int parse_delete_command(const char *input, char *name);
+static int parse_open_command(const char *input, enum access_mode *mode, char *name);
+static int parse_read_command(const char *input, int *bytes_to_read);
+static int parse_write_command(const char *input, int *bytes_to_write, const char **data);
+static int parse_seek_command(const char *input, int *position);
+static int parse_cd_command(const char *input, char *name);
+
 
 static void handle_create_file(void);
 static void handle_write_file(void);
@@ -32,8 +40,11 @@ static void handle_delete_file(void);
 
 int main(void)
 {
-    verify_sizes();
-    
+    if (verify_sizes() != 0){
+        printf("Incorrect structure sizes.\n");
+        printf("Exiting...\n");
+        return -1; 
+    }
     init_filesystem();
 
     while (true) {
@@ -57,52 +68,179 @@ int main(void)
                 printf("Invalid command\n");
                 break;
 
-            case CMD_CREATE:
-                // parse CREATE arguments
-                break;
+            case CMD_CREATE: {
+                // parse and create
+                char create_type;
+                char name[9];
+                if (parse_create_command(input, &create_type, name) != 0){
+                    printf("Invalid CREATE command\n");
+                    break;
+                }
 
-            case CMD_DELETE:
+                int result; 
+                   
+                if (create_type == 'U')
+                    result = create_file(name);    
+                else 
+                    result = create_directory(name);
+
+                if (result == 0)
+                    printf("Created successfully\n");
+                else 
+                    printf("CREATE failed\n");
+                break;
+            }
+
+            case CMD_DELETE: {
                 // parse name, then call delete_file()
-                break;
+                char name[9];
 
-            case CMD_OPEN:
+                if (parse_delete_command(input, name) != 0){
+                    printf("Invalid DELETE command\n");
+                    break; 
+                }
+                int result = delete_entry(name); 
+
+                if (result == 0)
+                    printf("Deleted successfully\n");
+                else if (result == -2)
+                    printf("Deletion error: corrupted chain\n");
+                else if (result == -3)
+                    printf("Directory is not empty\n");
+                else 
+                    printf("Cannot delete\n"); 
+                break;
+            }
+
+            case CMD_OPEN: {
                 // parse mode and name, then call open_file()
+                enum access_mode mode; 
+                char name[9];
+                if (parse_open_command(input, &mode, name) != 0){
+                    printf("Invalid OPEN command\n");
+                    break; 
+                }
+                int result = open_file(name, mode);
+                    
+                if (result == 0)
+                    printf("File opened successfully\n");
+                else 
+                    printf("Cannot open file\n");
                 break;
+            }
 
-            case CMD_CLOSE:
-                close_file();
+            case CMD_CLOSE: {
+                int result = close_file(); 
+                if (result == 0)
+                    printf("File closed successfully\n");
+                else
+                    printf("No file is open\n");
                 break;
-
-            case CMD_READ:
+            }
+               
+            case CMD_READ: {
                 // parse byte count, then call read_file()
-                break;
+                int bytes_to_read; 
 
-            case CMD_WRITE:
+                if (parse_read_command(input, &bytes_to_read) != 0){
+                    printf("Invalid READ command\n");
+                    break; 
+                }
+
+                // calloc = allocates memory and initialize all bytes to 0 (extra byte holds \0)
+                char *buffer = calloc((size_t)bytes_to_read + 1, sizeof(char)); // syntax = calloc(count, size)
+                
+                if (buffer == NULL){
+                    printf("Memory allocation failed\n");
+                    break;
+                }
+                
+                int result = read_file(buffer, bytes_to_read);
+
+                if (result == 0)
+                    printf("%s\n", buffer);
+                else
+                    printf("READ failed\n");
+
+                free(buffer);
+                break;
+            }
+               
+            case CMD_WRITE: {
                 // parse byte count and data, then call write_file()
-                break;
+                int bytes_to_write;
+                const char *data; 
 
-            case CMD_SEEK:
+                if (parse_write_command(input, &bytes_to_write, &data) != 0){
+                    printf("Invalid WRITE command\n");
+                    break;
+                }
+
+                int result = write_file(data, bytes_to_write); 
+                if (result == 0)
+                    printf("Written successfully\n");
+                else
+                    printf("WRITE failed\n");
+                break;
+            }
+                
+            case CMD_SEEK: {
                 // parse position, then call seek_file()
-                break;
+                int position;
+                if (parse_seek_command(input, &position) != 0) {
+                    printf("Invalid SEEK command\n");
+                    break;
+                }
 
-            case CMD_DIR:
-                list_directory();
-                break;
+                int result = seek_file(position);
 
-            case CMD_CD:
+                if (result == 0)
+                    printf("Position changed successfully\n");
+                else
+                    printf("Invalid seek position\n");
+                break;
+            }
+                
+            case CMD_DIR: {
+                int result = list_directory();
+                if (result != 0)
+                    printf("DIR failed\n");
+                break;
+            }
+                
+            case CMD_CD: {
                 // parse name, then call change_directory()
-                break;
+                char name[9];
 
-            case CMD_ROOT:
+                if (parse_cd_command(input, name) != 0) {
+                    printf("Invalid CD command\n");
+                    break;
+                }
+
+                int result = change_directory(name);
+
+                if (result == 0)
+                    printf("Directory changed successfully\n");
+                else
+                    printf("Cannot change directory\n");
+                break;
+            }
+
+            case CMD_ROOT: {
                 go_to_root();
+                printf("Returned to root directory\n");
                 break;
-
-            case CMD_EXIT:
+            }
+                
+            case CMD_EXIT: {
                 printf("Exiting...\n");
+                cleanup_disk();
                 return 0;
+            }  
         }
     }
 }
+
 
 static void display_menu(void) {
     printf("\n========================================\n");
@@ -125,6 +263,7 @@ static void display_menu(void) {
     printf("----------------------------------------\n");
     printf("Enter command: ");
 }
+
 
 /*
 maps user command with the enum
@@ -166,56 +305,9 @@ static enum command_type get_user_cmd(const char *input){
 }
 
 
-/*
-handle creating a file
-- get the filename
-- try to create the file
-- handle the different create_file error codes
-*/
-static void handle_create_file(void){
-}
-
 /* 
-handle writing to a file
-- get filename
-- create a buffer large enough to store the user's input using the max file size
-- get the user input
-- store it in a buffer
-    fgets() = read 1 line...syntax = fgets(destination, max_size, input_source)
-    fgets() **** preserves \n
-- call write_file
-*/
-static void handle_write_file(void){
-
-}
-
-/* 
-handle_read_file
-- get filename
-- get filesize 
-- create a buffer large enough 
-- read file
-- print the buffer
- */
-static void handle_read_file(void){
-
-}
-
-/*
-handle delete file
-- get file name 
-- delete the file
-*/
-static void handle_delete_file(void){
-
-}
-
-
-/* 
-parsers 
+parsers - parse the user input and validate according to the command
     - parse_create_command()
-        - extract the command, type, and name (must be only 3 fields)
-        - validate each 
     - parse_delete_command() 
     - parse_open_command()
     - parse_read_command()
@@ -287,7 +379,7 @@ static int parse_open_command(const char *input, enum access_mode *mode, char *n
 }
 
 // READ number 
-static int parse_read_command(const char *input, int *bytes_to_read){
+static int pmarse_read_comand(const char *input, int *bytes_to_read){
     char command[16];
     char extra;
 
@@ -335,8 +427,7 @@ static int parse_write_command(const char *input, int *bytes_to_write, const cha
 }
 
 // SEEK number
-static int parse_seek_command(const char *input, int *position)
-{
+static int parse_seek_command(const char *input, int *position) {
     char command[16];
     char extra;
 
@@ -352,8 +443,7 @@ static int parse_seek_command(const char *input, int *position)
 }
 
 // CD name 
-static int parse_cd_command(const char *input, char *name)
-{
+static int parse_cd_command(const char *input, char *name) {
     char command[16];
     char extra;
 
