@@ -7,6 +7,7 @@ handles CRUD
 #include <string.h> //for strcpy 
 #include <stdio.h> 
 #include <limits.h> //for short file size overflow
+#include <stdlib.h> // for exit()
 
 // maintain the information for a Single OPEN file
 struct open_file_state {
@@ -40,8 +41,12 @@ init
 - set current_directory
 */
 void init_filesystem(void){
-    init_disk(); 
+    if (init_disk() != 0){
+        prinf("Filesystem initialization failed\n");
+        exit(EXIT_FAILURE);
+    }
     current_directory = 0; 
+    open_file_state.is_open = false; 
 }
 
 

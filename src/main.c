@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
+#include <limits.h> //for SHRT_MAX
 
 #define NAME_LIMIT 8
 
@@ -50,13 +51,15 @@ int main(void)
     while (true) {
         display_menu();
 
-        // get user's input
-        char input[1024]; 
+        // get user's input (allows up to max short file size + command text)
+        char input[SHRT_MAX + 32]; 
         printf("> ");
     
-        // Reads one entire line, including spaces, from (stdin: keyboard input)
+        // fgets() = Reads one entire line, including spaces, from (stdin: keyboard input)
+        // fgets() return a ptr to input or NULL if it reaches EOF or input error
         if (fgets(input, sizeof(input), stdin) == NULL){
-            break; 
+            cleanup_disk(); 
+            return 0; 
         }
 
         // replaces the newline added by user's Enter with '\0'
@@ -261,7 +264,6 @@ static void display_menu(void) {
     printf("ROOT                Go to root directory\n");
     printf("EXIT                Exit the program\n");
     printf("----------------------------------------\n");
-    printf("Enter command: ");
 }
 
 
