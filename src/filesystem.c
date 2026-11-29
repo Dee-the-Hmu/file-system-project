@@ -550,7 +550,7 @@ return 0 success
     -3 directory not empty (cannot be deleted)
 - 
 */
-int delete_file(const char *name) {
+int delete_entry(const char *name) {
    if (name == NULL || name[0] == '\0' || strlen(name) > 8)
        return -1;
 
@@ -567,7 +567,7 @@ int delete_file(const char *name) {
     }
 
     bool is_a_file = false; 
-    int type = sector[found_sector].directory.dir[found_dir_entry_index].type;
+    char type = sector[found_sector].directory.dir[found_dir_entry_index].type;
     if(type == 'U')
         is_a_file = true; 
     else if (type == 'D') 

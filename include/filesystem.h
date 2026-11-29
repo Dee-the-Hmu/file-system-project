@@ -31,7 +31,7 @@ int close_file(void);
 int write_file(const char *data, int bytes_to_write);
 int read_file(char *buffer, int bytes_to_read); 
 
-int delete_file(const char *filename);
+int delete_entry(const char *filename); // for both file and directory
 
 // commands
 void go_to_root(void); // ROOT 
