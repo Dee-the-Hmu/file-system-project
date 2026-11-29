@@ -6,20 +6,24 @@
 
 #define NAME_LIMIT 8
 
-enum menu_choice {
-    MENU_INVALID = -1,
-    MENU_CREATE = 1,
-    MENU_WRITE = 2,
-    MENU_READ = 3,
-    MENU_DELETE = 4,
-    MENU_LIST = 5,
-    MENU_EXIT = 6
+enum command_type {
+    CMD_INVALID, 
+    CMD_CREATE, 
+    CMD_DELETE, 
+    CMD_OPEN,
+    CMD_CLOSE,
+    CMD_READ,
+    CMD_WRITE,
+    CMD_SEEK,
+    CMD_DIR,
+    CMD_CD,
+    CMD_ROOT,
+    CMD_EXIT
 };
 
 static void display_menu(void);
-static enum menu_choice get_user_menu_choice(void);
-static void discard_rest_of_user_input(void);
-static int get_filename(char *filename);
+static enum command_type get_user_cmd(const char *input);
+
 
 static void handle_create_file(void);
 static void handle_write_file(void);
@@ -35,150 +39,132 @@ int main(void)
     while (true) {
         display_menu();
 
-        switch (get_user_menu_choice()) {
-            case MENU_INVALID:
-                printf("Invalid choice. Please enter 1-6\n");
+        // get user's input
+        char input[1024]; 
+        printf("> ");
+    
+        // Reads one entire line, including spaces, from (stdin: keyboard input)
+        if (fgets(input, sizeof(input), stdin) == NULL){
+            break; 
+        }
+
+        // replaces the newline added by user's Enter with '\0'
+        input[strcspn(input, "\n")] = '\0'; // strcspn(input, "\n") = returns the index of the 1st \n
+
+
+        switch (get_user_cmd(input)) {
+            case CMD_INVALID:
+                printf("Invalid command\n");
                 break;
-            case MENU_CREATE:
-                handle_create_file();
+
+            case CMD_CREATE:
+                // parse CREATE arguments
                 break;
-            case MENU_WRITE:
-                handle_write_file();
+
+            case CMD_DELETE:
+                // parse name, then call delete_file()
                 break;
-            case MENU_READ:
-                handle_read_file();
+
+            case CMD_OPEN:
+                // parse mode and name, then call open_file()
                 break;
-            case MENU_DELETE:
-                handle_delete_file();
+
+            case CMD_CLOSE:
+                close_file();
                 break;
-            case MENU_LIST:
-                list_files();
+
+            case CMD_READ:
+                // parse byte count, then call read_file()
                 break;
-            case MENU_EXIT:
-                printf("Exiting...");
+
+            case CMD_WRITE:
+                // parse byte count and data, then call write_file()
+                break;
+
+            case CMD_SEEK:
+                // parse position, then call seek_file()
+                break;
+
+            case CMD_DIR:
+                list_directory();
+                break;
+
+            case CMD_CD:
+                // parse name, then call change_directory()
+                break;
+
+            case CMD_ROOT:
+                go_to_root();
+                break;
+
+            case CMD_EXIT:
+                printf("Exiting...\n");
                 return 0;
         }
     }
 }
 
-static void display_menu(void)
-{
-    printf("\n");
-    printf("=================================\n");
-    printf("       FILE MANAGEMENT SYSTEM\n");
-    printf("=================================\n");
-    printf("1. Create File\n");
-    printf("2. Write File\n");
-    printf("3. Read File\n");
-    printf("4. Delete File\n");
-    printf("5. List Files\n");
-    printf("6. Exit\n");
-    printf("---------------------------------\n");
-    printf("Enter choice: ");
+static void display_menu(void) {
+    printf("\n========================================\n");
+    printf("          MINI FILE SYSTEM\n");
+    printf("========================================\n");
+    printf("CREATE U name       Create a regular file\n");
+    printf("CREATE D name       Create a directory\n");
+    printf("DELETE name         Delete a file or empty directory\n");
+    printf("OPEN I name         Open for reading\n");
+    printf("OPEN O name         Open for writing\n");
+    printf("OPEN U name         Open for reading and writing\n");
+    printf("CLOSE               Close the open file\n");
+    printf("READ number         Read requested bytes\n");
+    printf("WRITE number data   Write data to the open file\n");
+    printf("SEEK position       Move the file position\n");
+    printf("DIR                 List current directory\n");
+    printf("CD name             Change directory\n");
+    printf("ROOT                Go to root directory\n");
+    printf("EXIT                Exit the program\n");
+    printf("----------------------------------------\n");
+    printf("Enter command: ");
 }
 
 /*
-get user's choice 
-    returns
-        -1 invalid input or invalid choice
-        else user's choice
+maps user command with the enum
+    - extracts the first word
+    - compares with the allowed commands - 
+        CREATE, DELETE, OPEN, CLOSE, READ, WRITE, SEEK, DIR, CD, ROOT, EXIT
 */
-static enum menu_choice get_user_menu_choice(void)
-{
-    int choice; 
+static enum command_type get_user_cmd(const char *input){
+    char command[16];
 
-    //scanf() returns 1 if it successfully reads 1 integer
-    // if scanf() fails, we MUST discard everything remaining on this input line
-    if( scanf("%d", &choice) != 1){
+    // extract the first word and store it in command
+    // "%15s" = read the first word until a whitespace (up to 15 chars)
+    ssanf(input, "%15s", command); // syntax sscanf(input, "%15s", command) 
 
-        //discard
-        discard_rest_of_user_input(); 
-        return MENU_INVALID;
-    }
-
-    //also discard even if we can read the choice since scanf() reads the integer only, not the rest of the line
-    //make sure each input operation starts with a clean stdin buffer
-    discard_rest_of_user_input(); 
-    
-    if (choice < MENU_CREATE || choice > MENU_EXIT)
-        return MENU_INVALID;
-
-    return (enum menu_choice)choice;
+    if (strcmp(command, "CREATE") == 0)
+        return CMD_CREATE; 
+    else if (strcmp(command, "DELETE" ) == 0)
+        return CMD_DELETE; 
+    else if (strcmp(command, "OPEN") == 0)
+        return CMD_OPEN; 
+    else if (strcmp(command, "CLOSE") == 0)
+        return CMD_CLOSE; 
+    else if (strcmp(command, "READ" ) == 0)
+        return CMD_READ;
+    else if (strcmp(command, "WRITE" ) == 0)
+        return CMD_WRITE; 
+    else if (strcmp(command, "SEEK") == 0)
+        return CMD_SEEK;
+    else if (strcmp(command, "DIR") == 0)
+        return CMD_DIR;
+    else if (strcmp(command, "CD") == 0)
+        return CMD_CD;
+    else if (strcmp(command, "ROOT") == 0)
+        return CMD_ROOT;
+    else if (strcmp(command, "EXIT") == 0)
+        return CMD_EXIT;
+    else
+        return CMD_INVALID;
 }
 
-/* 
-Get filename 
-a valid filename 
-    - not empty 
-    - max 31 characters 
-    - no spaces 
-    - must start with a letter
-
-return 
-    -2 user error 
-    -1 fgets fail 
-    0 success
-
-fgets() returns 
-    -NULL if failted to read or reached EOF before reading anything
-    - not NULL = successful read 
-strchr(string, char) returns 
-    - a ptr to the character (if no \n, userinput is too long)
-strcspn(string, characters_to_find) returns 
-    - the index of the char 
-    - if that char don't exist, returns the length of the string
-
-isalpha() and isspace() require the value to be either EOF or "unsigned char" (hence the casting)
-
-*/
-static int get_filename(char *filename)
-{
-    char user_input[NAME_LIMIT + 2];
-    
-    printf("Enter filename (MAX %d characters): ", NAME_LIMIT);
-    if (fgets(user_input, sizeof(user_input), stdin) != NULL) {
-
-        if (strchr(user_input, '\n') == NULL) {
-            printf("Filename is too long!\n");
-            discard_rest_of_user_input(); 
-            return -2;
-        }
-
-        user_input[strcspn(user_input, "\n")] = '\0';
-
-        //if empty, reject 
-        if (user_input[0] == '\0'){
-            printf("Filename cannot be empty!\n");
-            return -2; //user error (empty filename)
-        }
-        //if includes any other spaces, tabes, newlines, reject 
-        //if the first char is not a letter, reject 
-        for (int i = 0; user_input[i] != '\0'; i++){
-            if(isspace((unsigned char)user_input[i]) ) {
-                printf("Invalid filename!\n");
-                return -2; 
-            }
-        }
-        //if not start with a letter, reject
-        if (!isalpha((unsigned char)user_input[0])){
-            printf("First character must be a letter!\n");
-            return -2; 
-        }
-        strcpy(filename, user_input); // copy the validated, null-terminated name
-        return 0; 
-    }
-    return -1; //fgets() fails 
-}
-
-/*
-whenever user enters excessive chars on the current line, we MUST consume them even if we don't use them 
-    - '\n' → user pressed Enter
-    - EOF → input stream ended
-*/
-static void discard_rest_of_user_input(void){
-    int c; 
-    while( (c = getchar()) != '\n' && c != EOF); //getchar() consumes 1 char at a time and returns EOF when there is no input
-}
 
 /*
 handle creating a file
@@ -187,23 +173,6 @@ handle creating a file
 - handle the different create_file error codes
 */
 static void handle_create_file(void){
-
-    char filename[MAX_FILENAME];
-
-    if(get_filename(filename) != 0) { //-2 user error, -1 fgets fail, 0 success
-        return; 
-    }
-
-    int create_file_return = create_file(filename);
-    if (create_file_return == -1){
-        printf("No available space\n");
-    }
-    else if (create_file_return == -2){
-        printf("filename already exist\n");
-    }
-    else {
-        printf("File created successfully\n");
-    }
 }
 
 /* 
@@ -217,55 +186,7 @@ handle writing to a file
 - call write_file
 */
 static void handle_write_file(void){
-    //get filename
-    char filename[MAX_FILENAME];
-    if (get_filename(filename) != 0) 
-        return; 
 
-    //create a buffer 
-    char buffer[MAX_FILE_SIZE + 1];
-    char each_line_buffer[256];
-
-    buffer[0] = '\0'; //buffer = initially unintialized, this makes an empty C string for strcat() to append
-
-    //get user's input
-    bool finished_reading = false;
-
-    printf("Enter file contents.\n");
-    printf("Type :wq on a new line when finished: \n");
-
-    while (fgets(each_line_buffer, sizeof(each_line_buffer), stdin) != NULL){
-
-        if (strcmp(each_line_buffer, ":wq\n") == 0){
-            finished_reading = true; 
-            break;
-        }
-
-        //make sure it don't exceed the max file size
-        if (strlen(buffer) + strlen(each_line_buffer) > MAX_FILE_SIZE){
-            printf("File exceeds maximun size!\n");
-            return; 
-        }
-
-        strcat(buffer, each_line_buffer);
-    }
-
-    if(!finished_reading){
-        printf("Error reading file content\n");
-        return; 
-    }
-
-    int write_file_return = write_file(filename, buffer);
-
-    if (write_file_return == 0){
-        printf("File written successfully\n");
-    }
-    else if (write_file_return == -2){
-        printf("Error writing the file: not enough memory/free block\n");
-    }
-    else if (write_file_return == -3){
-        printf("File does not exist\n");
-    }
 }
 
 /* 
@@ -277,30 +198,7 @@ handle_read_file
 - print the buffer
  */
 static void handle_read_file(void){
-    char filename[MAX_FILENAME];
 
-    if (get_filename(filename) != 0) 
-        return; 
-
-    int file_size_return = get_file_size(filename);
-    if( file_size_return == -1){
-        printf("file does not exist\n");
-        return; 
-    }
-
-    //create a large enough buffer 
-    char buffer[file_size_return + 1]; // +1 for '\0'
-
-    int read_file_return = read_file(filename, buffer);
-    if (read_file_return == -2){
-        printf("File Reading Error: corrupted block chain\n");
-    }
-    
-    else if (read_file_return == 0){
-        printf("\n--- %s ---\n", filename);
-        printf("%s\n", buffer);
-        printf("-------------\n");
-    }
 }
 
 /*
@@ -309,20 +207,163 @@ handle delete file
 - delete the file
 */
 static void handle_delete_file(void){
-    char filename[MAX_FILENAME];
 
-    if (get_filename(filename) != 0) 
-        return; 
+}
 
-    int delete_file_return = delete_file(filename);
 
-    if (delete_file_return == -1){
-        printf("File does not exist\n");
+/* 
+parsers 
+    - parse_create_command()
+        - extract the command, type, and name (must be only 3 fields)
+        - validate each 
+    - parse_delete_command() 
+    - parse_open_command()
+    - parse_read_command()
+    - parse_write_command()
+    - parse_seek_command()
+    - parse_cd_command()
+*/
+
+// CREATE U name or CREATE D name 
+static int parse_create_command(const char *input, char *create_type, char *name){
+    char command[16];
+    char extra; //will reject if more than 3 fields 
+
+    if (input == NULL || create_type == NULL || name == NULL)
+        return -1; 
+
+    int fields = sscanf(input, "%15s %c %8s %c", command, create_type, name, &extra); 
+
+    // only accept CREATE U name and CREATE D name 
+    if (fields != 3 || strcmp(command, "CREATE") != 0)
+        return -1; 
+
+    if (*create_type != 'U' && create_file!= 'U')
+        return -1; 
+
+    return 0; 
+}
+
+// DELETE name
+static int parse_delete_command(const char *input, char *name){
+    char command[16]; 
+    char extra; 
+
+    if (input == NULL || name == NULL)
+        return -1; 
+
+    int fields = sscanf(input, "%15s %8s %c", command, name, &extra); 
+
+    if (fields != 2 || strcmp(command, "DELETE") != 0) 
+        return -1;
+
+    return 0; 
+}
+
+// OPEN I name or OPEN O name or OPEN U name 
+static int parse_open_command(const char *input, enum access_mode *mode, char *name){
+    char command[16];
+    char mode_char; 
+    char extra; 
+
+    if (input == NULL || mode == NULL || name == NULL)
+        return -1; 
+
+    int fields = sscanf(input, "%15s %c %8s %c", command, &mode_char, name, &extra);
+
+    if (fields != 3 || strcmp(command, "OPEN") != 0)
+        return -1; 
+    
+    if (mode_char == 'I')
+        *mode = MODE_INPUT;
+    else if (mode_char == 'O')
+        *mode = MODE_OUTPUT;
+    else if (mode_char == 'U')
+        *mode = MODE_UPDATE;
+    else    
+        return -1; 
+
+    return 0;
+}
+
+// READ number 
+static int parse_read_command(const char *input, int *bytes_to_read){
+    char command[16];
+    char extra;
+
+    if (input == NULL || bytes_to_read == NULL)
+        return -1;
+
+    int fields = sscanf(input, "%15s %d %c", command, bytes_to_read, &extra);
+
+    if (fields != 2 || strcmp(command, "READ") != 0 || *bytes_to_read < 0)
+        return -1;
+
+    return 0;
+}
+
+// WRITE number data 
+//** means data = ptr to a ptr
+// *data = ptr to a string
+// **data = 1 char from the string
+static int parse_write_command(const char *input, int *bytes_to_write, const char **data){ 
+    char command[16];
+    int data_start;
+
+    if (input == NULL || bytes_to_write == NULL || data == NULL) {
+        return -1;
     }
-    else if (delete_file_return == -2){
-        printf("Error deleting file: corrupted block chain\n");
+
+    // data start stores the position in the input after the byte counts
+    // e.g. WRITE 6 WORLD 
+    // data_start = 7 (index 7)
+    int fields = sscanf(input, "%15s %d%n", command, bytes_to_write, &data_start);
+
+    if (fields != 2 || strcmp(command, "WRITE") != 0 || *bytes_to_write < 0 || input[data_start] != ' ') 
+        return -1;
+    
+    // Skip the separator after the byte count (Any additional spaces remain part of the data)
+    // set the *data to point to the data portion of the input
+    *data = input + data_start + 1;
+
+    // if the data is less than the number of bytes to write -- reject
+    if (strlen(*data) < (size_t)*bytes_to_write) {
+        return -1;
     }
-    else {
-        printf("File successfully deleted\n");
-    }
+
+    return 0;
+}
+
+// SEEK number
+static int parse_seek_command(const char *input, int *position)
+{
+    char command[16];
+    char extra;
+
+    if (input == NULL || position == NULL)
+        return -1;
+
+    int fields = sscanf(input, "%15s %d %c", command, position, &extra);
+
+    if (fields != 2 || strcmp(command, "SEEK") != 0 || *position < 0) 
+        return -1;
+    
+    return 0;
+}
+
+// CD name 
+static int parse_cd_command(const char *input, char *name)
+{
+    char command[16];
+    char extra;
+
+    if (input == NULL || name == NULL)
+        return -1;
+
+    int fields = sscanf(input, "%15s %8s %c", command, name, &extra);
+
+    if (fields != 2 || strcmp(command, "CD") != 0)
+        return -1;
+
+    return 0;
 }
