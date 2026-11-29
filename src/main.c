@@ -4,6 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <limits.h> //for SHRT_MAX
+#include <stdlib.h> // calloc() and free()
 
 #define NAME_LIMIT 8
 
@@ -32,12 +33,6 @@ static int parse_read_command(const char *input, int *bytes_to_read);
 static int parse_write_command(const char *input, int *bytes_to_write, const char **data);
 static int parse_seek_command(const char *input, int *position);
 static int parse_cd_command(const char *input, char *name);
-
-
-static void handle_create_file(void);
-static void handle_write_file(void);
-static void handle_read_file(void);
-static void handle_delete_file(void);
 
 int main(void)
 {
@@ -278,7 +273,7 @@ static enum command_type get_user_cmd(const char *input){
 
     // extract the first word and store it in command
     // "%15s" = read the first word until a whitespace (up to 15 chars)
-    ssanf(input, "%15s", command); // syntax sscanf(input, "%15s", command) 
+    sscanf(input, "%15s", command); // syntax sscanf(input, "%15s", command) 
 
     if (strcmp(command, "CREATE") == 0)
         return CMD_CREATE; 
@@ -332,7 +327,7 @@ static int parse_create_command(const char *input, char *create_type, char *name
     if (fields != 3 || strcmp(command, "CREATE") != 0)
         return -1; 
 
-    if (*create_type != 'U' && create_file!= 'U')
+    if (*create_type != 'U' && *create_type != 'D')
         return -1; 
 
     return 0; 
@@ -381,7 +376,7 @@ static int parse_open_command(const char *input, enum access_mode *mode, char *n
 }
 
 // READ number 
-static int pmarse_read_comand(const char *input, int *bytes_to_read){
+static int parse_read_command(const char *input, int *bytes_to_read){
     char command[16];
     char extra;
 

@@ -16,12 +16,14 @@ struct open_file_state {
     int directory_entry_index;
     enum access_mode access_mode;
     int current_position;
-    char *filename; 
+    char filename[9]; 
 };
 
 
 static bool dir_name_already_exists(const char *name); 
 static int rollback_inserted_sectors(int freed_count, const int freed_sectors[]);
+static int find_or_extend_directory_entry(int *entry_sector, int *entry_index);
+static int find_entry_with_name(const char *name, int *found_sector, int *found_dir_entry_index);
 
 static int current_directory = 0; // set to the root
 
@@ -31,7 +33,8 @@ static struct open_file_state open_file_state = {
     .directory_sector_number = -1,
     .directory_entry_index = -1,
     .access_mode = '\0',
-    .current_position = 0
+    .current_position = 0, 
+    .filename = ""
 };
 
 
@@ -42,7 +45,7 @@ init
 */
 void init_filesystem(void){
     if (init_disk() != 0){
-        prinf("Filesystem initialization failed\n");
+        printf("Filesystem initialization failed\n");
         exit(EXIT_FAILURE);
     }
     current_directory = 0; 
@@ -1133,6 +1136,5 @@ static int find_entry_with_name(const char *name, int *found_sector, int *found_
         return -1; 
     }
 
-    return 0; 
-
+   return 0; 
 }

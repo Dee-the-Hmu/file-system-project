@@ -189,7 +189,7 @@ init data_sector
 */
 int init_data_sector(int sector_number, int previous_sector_number){
     // also make sure sector_number 
-    if(sector_number < 1 || !is_valid_sector_index(sector_number) || previous_sector_number < 1 || (!is_valid_sector_index(previous_sector_number))){
+    if(sector_number < 1 || !is_valid_sector_index(sector_number) || previous_sector_number < 0 || (!is_valid_sector_index(previous_sector_number))){
         return -1; 
     }
     sector[sector_number].data.backf = previous_sector_number; 
