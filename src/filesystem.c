@@ -385,7 +385,6 @@ int write_file(const char *data, int bytes_to_write){
     */
     int size_left_of_current_data_sector = 504 - byte_offset;
 
-    
     int last_existing_data_sector_number = data_sector_number; 
     int scanned_data_sectors = 0;
 
@@ -530,9 +529,6 @@ int write_file(const char *data, int bytes_to_write){
     return 0; 
 }
     
-        
-
-
 
 /*
 Delete (a file or a subdirectory)
@@ -1143,3 +1139,4 @@ static int find_entry_with_name(const char *name, int *found_sector, int *found_
 
    return 0; 
 }
+
